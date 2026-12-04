@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import { z } from "zod";
 import {
   GENERIC_ROUTING_MODES,
@@ -19,7 +18,7 @@ import {
 import { KNOWN_MCP_TOOLS } from "../../shared/tool-surface.js";
 import { normalizeGenericProviderOrder } from "../lib/generic-routing.js";
 import { AppHttpError } from "../lib/http.js";
-import { isLocalHostname, normalizeOrigin } from "./origin-utils.js";
+import { isPrivateOrLanHostname, normalizeOrigin } from "./origin-utils.js";
 
 const DEFAULT_LIMIT_MIN = 1;
 const MAX_ALLOWED_ORIGINS = 50;
@@ -133,7 +132,7 @@ function parseSchema<T>(schema: z.ZodType<T>, value: unknown, code: string): T {
   return fail(code);
 }
 
-function normalizeProviderBaseUrl(value: string, allowHttpLocal: boolean): string {
+export function normalizeProviderBaseUrl(value: string, allowPrivateHttp: boolean): string {
   let parsed: URL;
   try {
     parsed = new URL(value.trim());
@@ -141,11 +140,11 @@ function normalizeProviderBaseUrl(value: string, allowHttpLocal: boolean): strin
     return fail("invalid_provider_base_url");
   }
 
-  const isLocalHttp = parsed.protocol === "http:" && isHttpDebugHost(parsed.hostname);
+  const isPrivateHttp = parsed.protocol === "http:" && isPrivateOrLanHostname(parsed.hostname);
   if (!PROVIDER_URL_SCHEMES.has(parsed.protocol)) {
     return fail("invalid_provider_base_url");
   }
-  if (parsed.protocol === "http:" && (!allowHttpLocal || !isLocalHttp)) {
+  if (parsed.protocol === "http:" && (!allowPrivateHttp || !isPrivateHttp)) {
     return fail("invalid_provider_base_url");
   }
   if (parsed.username || parsed.password || !parsed.hostname || parsed.search || parsed.hash) {
@@ -157,9 +156,9 @@ function normalizeProviderBaseUrl(value: string, allowHttpLocal: boolean): strin
 function normalizeSearchEngineBaseUrl(
   value: string,
   apiFormat: SearchEngineApiFormat | null,
-  allowHttpLocal: boolean,
+  allowPrivateHttp: boolean,
 ): string {
-  const normalized = normalizeProviderBaseUrl(value, allowHttpLocal);
+  const normalized = normalizeProviderBaseUrl(value, allowPrivateHttp);
   if (!apiFormat) {
     return normalized;
   }
@@ -176,49 +175,6 @@ function normalizeSearchEngineBaseUrl(
     default:
       return normalized;
   }
-}
-
-function isHttpDebugHost(hostname: string): boolean {
-  if (isLocalHostname(hostname)) {
-    return true;
-  }
-  if (hostname === "host.docker.internal") {
-    return true;
-  }
-  const ipVersion = isIP(hostname);
-  if (ipVersion === 4) {
-    return isPrivateIpv4(hostname);
-  }
-  if (ipVersion === 6) {
-    return isPrivateIpv6(hostname);
-  }
-  return false;
-}
-
-function isPrivateIpv4(hostname: string): boolean {
-  const octets = hostname.split(".").map((segment) => Number.parseInt(segment, 10));
-  if (octets.length !== 4 || octets.some((value) => !Number.isInteger(value))) {
-    return false;
-  }
-  const [first, second] = octets;
-  if (first === 10) {
-    return true;
-  }
-  if (first === 172 && second >= 16 && second <= 31) {
-    return true;
-  }
-  if (first === 192 && second === 168) {
-    return true;
-  }
-  if (first === 169 && second === 254) {
-    return true;
-  }
-  return false;
-}
-
-function isPrivateIpv6(hostname: string): boolean {
-  const lower = hostname.toLowerCase();
-  return lower === "::1" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:");
 }
 
 export function csvEscape(value: unknown): string {

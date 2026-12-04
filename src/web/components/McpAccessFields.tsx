@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiRequest } from "../api";
+import { copyText } from "../lib/clipboard";
 import type { ToastTone } from "./Feedback";
 
 type McpAccessFieldsProps = Readonly<{
@@ -84,8 +85,12 @@ export function McpAccessFields(props: McpAccessFieldsProps) {
     }
     setIsCopying(true);
     try {
-      await navigator.clipboard.writeText(props.mcpAccess.streamHttpUrl);
-      props.onToast("success", "MCP URL copied to clipboard");
+      const copyResult = await copyText(props.mcpAccess.streamHttpUrl, {
+        label: "MCP Stream HTTP URL",
+      });
+      if (copyResult === "copied") {
+        props.onToast("success", "MCP URL copied to clipboard");
+      }
     } catch {
       props.onToast("error", "Failed to copy MCP URL");
     } finally {
@@ -108,8 +113,12 @@ export function McpAccessFields(props: McpAccessFieldsProps) {
         props.onToast("error", res.message);
         return;
       }
-      await navigator.clipboard.writeText(res.data.secret);
-      props.onToast("success", "MCP access key copied to clipboard");
+      const copyResult = await copyText(res.data.secret, {
+        label: "MCP Access Key",
+      });
+      if (copyResult === "copied") {
+        props.onToast("success", "MCP access key copied to clipboard");
+      }
     } catch {
       props.onToast("error", "Failed to copy MCP access key");
     } finally {

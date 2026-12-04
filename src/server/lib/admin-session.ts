@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import type { Response } from "express";
+import type { Request, Response } from "express";
+import type { CookieSecureMode } from "../bootstrap.js";
 
 const SESSION_COOKIE_NAME = "bitsearch_admin_session";
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -9,8 +10,8 @@ interface SessionRecord {
 }
 
 export interface AdminSessionStore {
-  createSession(res: Response): void;
-  destroySession(cookieHeader: string | undefined, res: Response): void;
+  createSession(res: Response, req?: Request): void;
+  destroySession(cookieHeader: string | undefined, res: Response, req?: Request): void;
   hasSession(cookieHeader: string | undefined): boolean;
   cleanupExpired(): number;
 }
@@ -64,17 +65,33 @@ function readSessionId(cookieHeader: string | undefined, secret: string): string
     : null;
 }
 
-function buildCookieOptions(clear = false) {
+export function resolveSessionCookieSecure(
+  mode: CookieSecureMode,
+  req?: Request,
+): boolean {
+  if (mode === "true") {
+    return true;
+  }
+  if (mode === "false") {
+    return false;
+  }
+  return Boolean(req?.secure);
+}
+
+function buildCookieOptions(secure: boolean, clear = false) {
   return {
     httpOnly: true,
     sameSite: "strict" as const,
-    secure: process.env.NODE_ENV === "production",
+    secure,
     path: "/",
     ...(clear ? {} : { maxAge: SESSION_TTL_MS }),
   };
 }
 
-export function createAdminSessionStore(secret: string): AdminSessionStore {
+export function createAdminSessionStore(
+  secret: string,
+  cookieSecureMode: CookieSecureMode = "auto",
+): AdminSessionStore {
   const sessions = new Map<string, SessionRecord>();
 
   function cleanupExpired(): number {
@@ -93,17 +110,19 @@ export function createAdminSessionStore(secret: string): AdminSessionStore {
   }
 
   return {
-    createSession(res) {
+    createSession(res, req) {
       const sessionId = randomUUID();
       sessions.set(sessionId, { expiresAt: Date.now() + SESSION_TTL_MS });
-      res.cookie(SESSION_COOKIE_NAME, buildCookieValue(sessionId, secret), buildCookieOptions());
+      const secure = resolveSessionCookieSecure(cookieSecureMode, req);
+      res.cookie(SESSION_COOKIE_NAME, buildCookieValue(sessionId, secret), buildCookieOptions(secure));
     },
-    destroySession(cookieHeader, res) {
+    destroySession(cookieHeader, res, req) {
       const sessionId = readSessionId(cookieHeader, secret);
       if (sessionId) {
         sessions.delete(sessionId);
       }
-      res.clearCookie(SESSION_COOKIE_NAME, buildCookieOptions(true));
+      const secure = resolveSessionCookieSecure(cookieSecureMode, req);
+      res.clearCookie(SESSION_COOKIE_NAME, buildCookieOptions(secure, true));
     },
     hasSession(cookieHeader) {
       const sessionId = readSessionId(cookieHeader, secret);

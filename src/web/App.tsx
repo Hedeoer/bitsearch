@@ -19,6 +19,7 @@ import type { AppDataBundle, SessionState } from "./types";
 import { enqueueToast } from "./toast-store";
 import { useProviderWorkspaceState } from "./use-provider-workspace-state";
 import { Toaster } from "@/components/ui/sonner";
+import { ManualCopyDialog } from "./components/ManualCopyDialog";
 
 const AUTO_REFRESH_INTERVAL_MS = 30_000;
 
@@ -219,6 +220,7 @@ export function App() {
   return (
     <>
       <Toaster position="bottom-right" richColors />
+      <ManualCopyDialog />
       <AppShell
         adminAccess={adminAccess}
         dashboard={dashboard}
@@ -229,6 +231,7 @@ export function App() {
         onDraftChange={providerWorkspace.updateDraft}
         onLogout={() => void logout()}
         onRefresh={() => void refreshAll()}
+        onDataRestored={refreshAll}
         onSaveAdminAccess={saveAdminAccess}
         onSaveAllProviderChanges={() => void providerWorkspace.saveAllChanges()}
         onSaveMcpAccess={saveMcpAccess}

@@ -52,8 +52,17 @@ export function createApp(context: AppContext) {
         useDefaults: false,
         directives: buildCspDirectives(),
       },
+      crossOriginOpenerPolicy: false,
+      strictTransportSecurity: false,
     }),
   );
+  app.use((req, res, next) => {
+    if (req.secure) {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+      res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    }
+    next();
+  });
   app.use(express.json({ limit: "2mb" }));
 
   app.get("/healthz", (_req, res) => {
@@ -100,6 +109,15 @@ export function createApp(context: AppContext) {
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (error instanceof AppHttpError) {
       res.status(error.statusCode).json({ error: error.code });
+      return;
+    }
+    if (
+      error
+      && typeof error === "object"
+      && "type" in error
+      && (error as { type?: string }).type === "entity.too.large"
+    ) {
+      res.status(413).json({ error: "payload_too_large" });
       return;
     }
     console.error(error);

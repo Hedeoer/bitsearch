@@ -17,12 +17,12 @@ export function createAuthRouter(context: AppContext): Router {
       res.status(401).json({ error: "invalid_auth_key" });
       return;
     }
-    context.adminSessions.createSession(res);
+    context.adminSessions.createSession(res, req);
     res.json({ loggedIn: true });
   });
 
   router.post("/logout", (req, res) => {
-    context.adminSessions.destroySession(req.header("cookie"), res);
+    context.adminSessions.destroySession(req.header("cookie"), res, req);
     res.json({ loggedIn: false });
   });
 

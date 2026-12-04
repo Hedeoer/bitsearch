@@ -23,12 +23,14 @@
     "mcp:tooling": "npm run mcp:inspect:smoke && npm run mcp:conformance && npm run mcpjam:doctor",
     "smoke:mcp-large-results": "tsx scripts/mcp-large-result-smoke.ts",
     "seed:admin-demo": "tsx scripts/seed-admin-demo.ts",
+    "backup:restore": "tsx src/server/cli/restore-backup.ts",
     "start": "node dist/server/main.js"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^2.0.77",
     "@ai-sdk/google": "^2.0.70",
     "@ai-sdk/openai": "^2.0.57",
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@hookform/resolvers": "^5.9.1",
     "@modelcontextprotocol/node": "^2.0.0",
     "@modelcontextprotocol/sdk": "^1.17.5",

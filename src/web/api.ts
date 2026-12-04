@@ -38,3 +38,33 @@ export async function apiRequest<T>(
   }
   return { ok: true, data: (await response.text()) as T };
 }
+
+export async function apiUploadBinary<T>(
+  path: string,
+  data: Blob | ArrayBuffer,
+  extraHeaders?: Record<string, string>,
+): Promise<ApiResult<T>> {
+  const response = await fetch(`/api${path}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "content-type": "application/octet-stream",
+      ...extraHeaders,
+    },
+    body: data,
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    let message = text;
+    try {
+      const json = JSON.parse(text) as { error?: string; message?: string };
+      message = json.error ?? json.message ?? text;
+    } catch {
+      // use raw text
+    }
+    return { ok: false, status: response.status, message };
+  }
+
+  return { ok: true, data: (await response.json()) as T };
+}

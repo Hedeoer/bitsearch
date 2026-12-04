@@ -133,6 +133,11 @@ export function persistRuntimeSecrets(state: RuntimeSecretsState): void {
   fs.writeFileSync(tempPath, `${payload}\n`, { mode: SECRET_FILE_MODE });
   fs.renameSync(tempPath, state.filePath);
   fs.chmodSync(state.filePath, SECRET_FILE_MODE);
+  for (const name of Object.keys(RUNTIME_SECRET_SPECS) as RuntimeSecretName[]) {
+    if (state.sources[name] === "generated") {
+      state.sources[name] = "file";
+    }
+  }
   state.dirty = false;
 }
 

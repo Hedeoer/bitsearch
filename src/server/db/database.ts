@@ -64,7 +64,7 @@ function assertEncryptionKeyCompatibility(
   );
 }
 
-function applyMigrations(db: DatabaseSync): void {
+export function applyMigrations(db: DatabaseSync): void {
   ensureColumn(
     db,
     "provider_configs",
@@ -179,9 +179,29 @@ function applyMigrations(db: DatabaseSync): void {
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_tool_result_artifacts_tool_name_created_at ON tool_result_artifacts(tool_name, created_at DESC)",
   );
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS backup_runs (
+      id TEXT PRIMARY KEY,
+      trigger TEXT NOT NULL,
+      status TEXT NOT NULL,
+      object_key TEXT,
+      size_bytes INTEGER,
+      duration_ms INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 1,
+      pruned_count INTEGER NOT NULL DEFAULT 0,
+      error_message TEXT,
+      created_at TEXT NOT NULL
+    )`,
+  );
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_backup_runs_created_at ON backup_runs(created_at DESC)",
+  );
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_backup_runs_trigger_created_at ON backup_runs(trigger, created_at DESC)",
+  );
 }
 
-function refreshRequestLogSearchIndex(db: DatabaseSync): void {
+export function refreshRequestLogSearchIndex(db: DatabaseSync): void {
   db.exec("DELETE FROM request_logs_fts");
   db.exec(
     `INSERT INTO request_logs_fts(
@@ -238,24 +258,52 @@ function seedProviderConfigs(db: DatabaseSync, now: string): void {
   stmt.run("firecrawl", 0, "https://api.firecrawl.dev/v2", "", "openai_chat_completions", 30000, now);
 }
 
-export function createDatabase(config: BootstrapConfig): AppDatabase {
-  ensureDataDirectory(config.databasePath);
-  const sqlite = new DatabaseSync(config.databasePath);
+function initializeSqlite(
+  sqlite: DatabaseSync,
+  config: BootstrapConfig,
+  options?: { skipGeneratedKeyCheck?: boolean },
+): void {
   sqlite.exec(SCHEMA_SQL);
   applyMigrations(sqlite);
   refreshRequestLogSearchIndex(sqlite);
-  assertEncryptionKeyCompatibility(sqlite, config);
+  if (!options?.skipGeneratedKeyCheck) {
+    assertEncryptionKeyCompatibility(sqlite, config);
+  }
   const now = new Date().toISOString();
   seedSystemSettings(sqlite, now, config.mcpBearerToken);
   seedProviderConfigs(sqlite, now);
-  const db = {
-    sqlite,
-    now: () => new Date().toISOString(),
-  };
+}
+
+function syncEffectiveMcpBearerToken(
+  db: AppDatabase,
+  config: BootstrapConfig,
+): void {
   const effectiveMcpBearerToken = getEffectiveMcpBearerToken(db, config.mcpBearerToken);
   if (effectiveMcpBearerToken !== config.mcpBearerToken) {
     config.mcpBearerToken = effectiveMcpBearerToken;
     setRuntimeSecret(config.runtimeSecrets, "mcpBearerToken", effectiveMcpBearerToken);
   }
+}
+
+export function createDatabase(config: BootstrapConfig): AppDatabase {
+  ensureDataDirectory(config.databasePath);
+  const sqlite = new DatabaseSync(config.databasePath);
+  initializeSqlite(sqlite, config);
+  const db: AppDatabase = {
+    sqlite,
+    now: () => new Date().toISOString(),
+  };
+  syncEffectiveMcpBearerToken(db, config);
   return db;
+}
+
+export function reopenDatabase(
+  db: AppDatabase,
+  config: BootstrapConfig,
+): void {
+  ensureDataDirectory(config.databasePath);
+  const sqlite = new DatabaseSync(config.databasePath);
+  initializeSqlite(sqlite, config, { skipGeneratedKeyCheck: true });
+  db.sqlite = sqlite;
+  syncEffectiveMcpBearerToken(db, config);
 }

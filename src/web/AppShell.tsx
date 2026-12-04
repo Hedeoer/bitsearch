@@ -10,6 +10,7 @@ import type {
 } from "@shared/contracts";
 import { ConsoleLayout } from "./components/ConsoleChrome";
 import { ActivityWorkspace } from "./pages/ActivityWorkspace";
+import { BackupsWorkspace } from "./pages/BackupsWorkspace";
 import { KeysWorkspace } from "./pages/KeysWorkspace";
 import { OverviewWorkspace } from "./pages/OverviewWorkspace";
 import { ProvidersWorkspace } from "./pages/ProvidersWorkspace";
@@ -30,6 +31,7 @@ type AppShellProps = Readonly<{
   onDraftChange: (provider: RemoteProvider, patch: Partial<ProviderDraft>) => void;
   onLogout: () => void;
   onRefresh: () => void;
+  onDataRestored: () => Promise<void>;
   onSaveAdminAccess: (authKey: string) => Promise<boolean>;
   onSaveAllProviderChanges: () => void;
   onSaveMcpAccess: (bearerToken: string) => Promise<boolean>;
@@ -107,6 +109,16 @@ export function AppShell(props: AppShellProps) {
               onToast={props.onToast}
               refreshNonce={props.workspaceRefreshNonce}
               providers={props.providers}
+            />
+          }
+        />
+        <Route
+          path="/backups"
+          element={
+            <BackupsWorkspace
+              onToast={props.onToast}
+              onDataRestored={props.onDataRestored}
+              refreshNonce={props.workspaceRefreshNonce}
             />
           }
         />

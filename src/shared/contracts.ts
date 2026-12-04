@@ -250,6 +250,7 @@ export interface DashboardSummary {
   trend: DashboardTrendSeries;
   providerErrors24h: ProviderErrorCount[];
   latestErrors: RequestLogRecord[];
+  backupAlert?: BackupAlertSummary;
 }
 
 export interface SearchEngineModelsResponse {
@@ -452,4 +453,123 @@ export interface SearchSessionRecord {
 
 export interface AdminSessionPayload {
   loggedIn: boolean;
+}
+
+export const BACKUP_SCHEDULE_PRESETS = [
+  "every_6h",
+  "every_12h",
+  "daily_0300",
+  "custom",
+] as const;
+export const BACKUP_RUN_TRIGGERS = [
+  "scheduled",
+  "manual",
+  "restore_s3",
+  "restore_upload",
+  "restore_cli",
+] as const;
+export const BACKUP_RUN_STATUSES = ["success", "failed"] as const;
+
+export type BackupSchedulePreset = (typeof BACKUP_SCHEDULE_PRESETS)[number];
+export type BackupRunTrigger = (typeof BACKUP_RUN_TRIGGERS)[number];
+export type BackupRunStatus = (typeof BACKUP_RUN_STATUSES)[number];
+export type BackupConfigSource = "database" | "env" | "default";
+
+export interface BackupConfigRecord {
+  enabled: boolean;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  prefix: string;
+  accessKeyId: string;
+  hasSecretAccessKey: boolean;
+  secretAccessKeyPreview: string | null;
+  forcePathStyle: boolean;
+  schedulePreset: BackupSchedulePreset;
+  cronExpression: string;
+  retentionCount: number;
+  source: BackupConfigSource;
+  serverTimezone: string;
+  nextRunAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface UpdateBackupConfigPayload {
+  enabled: boolean;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  prefix: string;
+  accessKeyId: string;
+  secretAccessKey?: string;
+  forcePathStyle: boolean;
+  schedulePreset: BackupSchedulePreset;
+  cronExpression: string;
+  retentionCount: number;
+}
+
+export interface BackupConnectionTestPayload {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  prefix: string;
+  accessKeyId: string;
+  secretAccessKey?: string;
+  useSavedSecret: boolean;
+  forcePathStyle: boolean;
+}
+
+export interface BackupConnectionTestResult {
+  ok: boolean;
+  message: string;
+  durationMs: number;
+  snapshotCount: number;
+}
+
+export interface BackupSnapshotRecord {
+  key: string;
+  fileName: string;
+  sizeBytes: number;
+  lastModified: string;
+  etag: string | null;
+}
+
+export interface BackupRunRecord {
+  id: string;
+  trigger: BackupRunTrigger;
+  status: BackupRunStatus;
+  objectKey: string | null;
+  sizeBytes: number | null;
+  durationMs: number;
+  attempts: number;
+  prunedCount: number;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+export interface BackupAlertSummary {
+  enabled: boolean;
+  lastScheduledStatus: BackupRunStatus | null;
+  lastScheduledAt: string | null;
+  lastScheduledError: string | null;
+  lastSuccessAt: string | null;
+}
+
+export interface BackupRunResult {
+  run: BackupRunRecord;
+  snapshot: BackupSnapshotRecord | null;
+}
+
+export interface BackupRestoreResult {
+  restoredFrom: string;
+  backupCreatedAt: string;
+  reencrypted: boolean;
+  preservedCurrentS3Config: boolean;
+  preRestoreSnapshotPath: string | null;
+  restoredStats: {
+    providerConfigs: number;
+    providerKeys: number;
+    systemSettings: number;
+    requestLogs: number;
+  };
 }

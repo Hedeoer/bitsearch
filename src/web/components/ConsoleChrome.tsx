@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Activity,
+  DatabaseBackup,
   KeyRound,
   LayoutDashboard,
   Menu,
@@ -59,6 +60,14 @@ const NAV_ITEMS: NavItem[] = [
     label: "Key Pools",
     title: "Key Operations",
     description: "Import, inspect, and batch-operate provider key inventory.",
+    group: "Configure",
+  },
+  {
+    href: "/backups",
+    icon: DatabaseBackup,
+    label: "Backups",
+    title: "Backup & Recovery",
+    description: "Scheduled S3 backups, snapshot management, and full database restore.",
     group: "Configure",
   },
 ];

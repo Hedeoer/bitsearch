@@ -1,6 +1,7 @@
 import { Copy, WrapText } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { copyText } from "../../lib/clipboard";
 
 type PayloadToolbarProps = {
   activeTab: string;
@@ -16,9 +17,13 @@ export function PayloadToolbar(props: PayloadToolbarProps) {
     if (!props.payloadContent) return;
     
     try {
-      await navigator.clipboard.writeText(props.payloadContent);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      const copyResult = await copyText(props.payloadContent, {
+        label: `${props.activeTab.toUpperCase()} Payload`,
+      });
+      if (copyResult === "copied") {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }
     } catch (err) {
       console.error("Failed to copy:", err);
     }

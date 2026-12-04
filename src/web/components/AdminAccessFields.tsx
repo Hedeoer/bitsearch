@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiRequest } from "../api";
+import { copyText } from "../lib/clipboard";
 import type { ToastTone } from "./Feedback";
 
 type AdminAccessFieldsProps = Readonly<{
@@ -60,8 +61,12 @@ export function AdminAccessFields(props: AdminAccessFieldsProps) {
         props.onToast("error", res.message);
         return;
       }
-      await navigator.clipboard.writeText(res.data.secret);
-      props.onToast("success", "Admin authorization key copied to clipboard");
+      const copyResult = await copyText(res.data.secret, {
+        label: "Admin Authorization Key",
+      });
+      if (copyResult === "copied") {
+        props.onToast("success", "Admin authorization key copied to clipboard");
+      }
     } catch {
       props.onToast("error", "Failed to copy admin authorization key");
     } finally {

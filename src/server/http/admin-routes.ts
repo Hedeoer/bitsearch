@@ -1,9 +1,11 @@
 import { Router } from "express";
 import { SEARCH_ENGINE_PROVIDER, type ProviderConfigRecord } from "../../shared/contracts.js";
 import type { AppContext } from "../app-context.js";
+import { getEffectiveAllowPrivateHttp } from "../bootstrap.js";
 import { HttpRequestError } from "../lib/http.js";
 import { broadcastToolListChanged } from "../mcp/transport-router.js";
 import { getDashboardSummary } from "../repos/dashboard-repo.js";
+import { getBackupAlertSummary } from "../repos/backup-repo.js";
 import {
   listRequestAttempts,
   listRequestLogs,
@@ -43,6 +45,7 @@ import {
   hasToolSurfaceChanged,
 } from "../services/tool-surface-service.js";
 import { registerActivityRoutes } from "./activity-routes.js";
+import { registerBackupRoutes } from "./backup-routes.js";
 import {
   csvEscape,
   parseAdminAccessPayload,
@@ -67,7 +70,7 @@ import {
 
 export function createAdminRouter(context: AppContext): Router {
   const router = Router();
-  const allowHttpLocal = process.env.NODE_ENV !== "production";
+  const allowHttpLocal = getEffectiveAllowPrivateHttp(context.bootstrap);
   const API_KEY_PREVIEW_MASK = "********";
   const API_KEY_PREVIEW_SUFFIX_LENGTH = 4;
 
@@ -104,7 +107,10 @@ export function createAdminRouter(context: AppContext): Router {
   }
 
   router.get("/dashboard", (_req, res) => {
-    res.json(getDashboardSummary(context.db));
+    res.json({
+      ...getDashboardSummary(context.db),
+      backupAlert: getBackupAlertSummary(context.db, context.bootstrap),
+    });
   });
 
   router.get("/system", (_req, res) => {
@@ -365,6 +371,7 @@ export function createAdminRouter(context: AppContext): Router {
     res.json(listRequestLogs(context.db, parseLimit(req.query.limit, 100, 500)));
   });
   registerActivityRoutes(router, context);
+  registerBackupRoutes(router, context);
 
   router.get("/logs/attempts", (req, res) => {
     res.json(listRequestAttempts(context.db, parseLimit(req.query.limit, 200, 1000)));

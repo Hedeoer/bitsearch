@@ -285,6 +285,10 @@ The standard Docker setup uses two files:
 | `APP_PORT` | No | `8097` | TCP port exposed on the host and inside the container |
 | `APP_HOST` | No | `0.0.0.0` | Bind address inside the container |
 | `TRUST_PROXY` | No | `false` | Set to `true` when running behind Nginx, Caddy, Traefik, or another reverse proxy |
+| `COOKIE_SECURE` | No | `auto` | Admin session cookie `Secure` flag (`auto` follows `req.secure` / `X-Forwarded-Proto`; supports LAN plain HTTP without TLS) |
+| `ALLOW_PRIVATE_HTTP` | No | `true` | Allow `http://` for private/LAN hosts (RFC1918, Docker names, `.local`/`.lan`/`.internal`) in Provider URLs, `allowedOrigins`, and S3 endpoints |
+| `TZ` | No | `UTC` | Server timezone used for scheduled S3 backup Cron expressions |
+| `BACKUP_ENABLED` / `BACKUP_S3_*` | No | `false` / — | Optional default S3-compatible backup credentials, Cron schedule, and retention count (can also be configured in **Admin Console → Backups**) |
 | `DATABASE_PATH` | No | `/app/data/bitsearch.db` | SQLite database file path inside the container (mounted to the `bitsearch_data` volume) |
 | `RUNTIME_SECRETS_FILE` | No | `/app/data/runtime-secrets.json` | Optional override path for persisted runtime secrets |
 | `APP_ENCRYPTION_KEY` | No (auto) | 32-byte hex string | Encrypts stored provider API keys (must remain stable across restarts) |

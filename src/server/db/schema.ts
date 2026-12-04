@@ -146,6 +146,19 @@ CREATE TABLE IF NOT EXISTS planning_phase_records (
   FOREIGN KEY(session_id) REFERENCES planning_sessions(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS backup_runs (
+  id TEXT PRIMARY KEY,
+  trigger TEXT NOT NULL,
+  status TEXT NOT NULL,
+  object_key TEXT,
+  size_bytes INTEGER,
+  duration_ms INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 1,
+  pruned_count INTEGER NOT NULL DEFAULT 0,
+  error_message TEXT,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at
   ON request_logs(created_at);
 
@@ -199,6 +212,12 @@ CREATE INDEX IF NOT EXISTS idx_tool_result_artifacts_tool_name_created_at
 
 CREATE INDEX IF NOT EXISTS idx_planning_sessions_updated_at
   ON planning_sessions(updated_at);
+
+CREATE INDEX IF NOT EXISTS idx_backup_runs_created_at
+  ON backup_runs(created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_backup_runs_trigger_created_at
+  ON backup_runs(trigger, created_at DESC);
 
 CREATE TRIGGER IF NOT EXISTS request_logs_ai
 AFTER INSERT ON request_logs

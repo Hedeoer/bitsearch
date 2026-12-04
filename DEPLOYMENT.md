@@ -29,13 +29,27 @@ cp .env.example .env
 | `APP_PORT` | No | `8097` | TCP port to listen on |
 | `APP_HOST` | No | `0.0.0.0` | Bind address |
 | `TRUST_PROXY` | No | `false` | Set to `true` when the app is behind a reverse proxy that terminates TLS |
+| `COOKIE_SECURE` | No | `auto` | Admin session cookie `Secure` flag: `auto` (follows `req.secure` / `X-Forwarded-Proto`), `true`, or `false` |
+| `ALLOW_PRIVATE_HTTP` | No | `true` | Allow `http://` for private/LAN hosts (RFC1918, loopback, Docker names, `.local`/`.lan`/`.internal`) in Provider URLs, `allowedOrigins`, and S3 Endpoints |
+| `TZ` | No | `UTC` | Server local timezone used by Cron backup schedules (e.g., `Asia/Shanghai`) |
 | `DATABASE_PATH` | No | `./data/bitsearch.db` | SQLite file path (directory must exist) |
 | `RUNTIME_SECRETS_FILE` | No | `<DATABASE_PATH dir>/runtime-secrets.json` | Optional override for the persisted runtime secrets file path |
-| `APP_ENCRYPTION_KEY` | No (auto) | — | AES-256-GCM key for stored API keys (must remain stable) |
+| `APP_ENCRYPTION_KEY` | No (auto) | — | AES-256-GCM key for stored API keys and `.bsbak` backup encryption (keep a copy externally for DR!) |
 | `ADMIN_AUTH_KEY` | No (auto) | — | Admin console login authorization key |
 | `SESSION_SECRET` | No (auto) | — | Admin session signing secret |
 | `MCP_BEARER_TOKEN` | No (auto) | — | MCP API bearer token |
-| `NODE_ENV` | No | — | Use `production` for deployments; affects provider URL validation and other safety checks |
+| `BACKUP_ENABLED` | No | `false` | Enable scheduled S3 backups before a DB config is saved |
+| `BACKUP_S3_ENDPOINT` | No | — | Custom S3-compatible endpoint (e.g., `https://...` or LAN `http://192.168.x.x:9000`); blank for AWS S3 |
+| `BACKUP_S3_REGION` | No | `us-east-1` | S3 region (use `auto` for Cloudflare R2) |
+| `BACKUP_S3_BUCKET` | No | — | Target S3 bucket name |
+| `BACKUP_S3_PREFIX` | No | `bitsearch/backups/` | Object key prefix inside the bucket |
+| `BACKUP_S3_ACCESS_KEY_ID` | No | — | S3 access key ID |
+| `BACKUP_S3_SECRET_ACCESS_KEY` | No | — | S3 secret access key |
+| `BACKUP_S3_FORCE_PATH_STYLE` | No | `true` | Use path-style S3 URLs (`endpoint/bucket/key`) for MinIO/RustFS/Garage/IP endpoints |
+| `BACKUP_SCHEDULE_CRON` | No | `0 3 * * *` | 5-field Cron expression evaluated in server local timezone (`TZ`) |
+| `BACKUP_RETENTION_COUNT` | No | `30` | Keep latest N `.bsbak` snapshots in S3 (pruned only after a new backup succeeds) |
+| `BACKUP_MAX_UPLOAD_MB` | No | `100` | Maximum `.bsbak` upload size in MB for Web UI restore |
+| `NODE_ENV` | No | — | Use `production` for deployments |
 
 ### Runtime secrets file
 
@@ -311,6 +325,43 @@ The workflow publishes multi-platform images for `linux/amd64` and `linux/arm64`
 
 > **Data safety**: SQLite is stored in the `bitsearch_data` Docker named volume. It is **not** removed by `docker compose down`. Use `docker compose down -v` only if you want to wipe all data.
 
+
+---
+
+## LAN Deployment (No TLS Required)
+
+BitSearch works out-of-the-box on a private LAN over plain HTTP (`http://<LAN-IP>:8097`):
+
+- `APP_HOST=0.0.0.0` binds all interfaces by default.
+- `COOKIE_SECURE=auto` omits the `Secure` attribute on plain HTTP requests while automatically setting `Secure` when served over HTTPS behind a reverse proxy with `TRUST_PROXY=true`.
+- `ALLOW_PRIVATE_HTTP=true` allows LAN/private `http://` endpoints (RFC1918 IPs, loopback, Docker service names like `http://axonhub:8090`, `.local`/`.lan`/`.internal`/`.home.arpa`) for Provider Base URLs, `allowedOrigins`, and S3 backup endpoints while still enforcing HTTPS for public domains.
+- `Strict-Transport-Security` and `Cross-Origin-Opener-Policy` headers are only emitted on HTTPS requests.
+- Copy buttons in the Admin Console automatically fall back to legacy copy and a manual copy dialog when `navigator.clipboard` is unavailable over plain HTTP.
+
+---
+
+## Scheduled S3 Backups & Disaster Recovery
+
+BitSearch includes a built-in full SQLite backup & hot-restore engine (**Admin Console → Configure → Backups**):
+
+- **Backup format (`.bsbak`)**: online consistent SQLite snapshot via `VACUUM INTO`, gzip-compressed and encrypted with AES-256-GCM (HKDF-SHA256 derived from `APP_ENCRYPTION_KEY`) with AAD-authenticated metadata and SHA-256 verification.
+- **Configuration precedence**: settings saved in the Admin Console (encrypted in SQLite) take precedence; `BACKUP_S3_*` environment variables serve as defaults/fallbacks on a fresh deployment.
+- **Scheduled retries & retention**: scheduled runs retry transient S3 errors up to 2 times, surface failures on the Overview page, and prune older remote snapshots beyond `retentionCount` only after a new backup succeeds.
+- **Hot restore (Web UI)**: restore from any remote S3 snapshot or upload a local `.bsbak` file without restarting the container. A local `bitsearch.db.pre-restore-*.bak` safety copy (up to 3 kept) is saved before swapping, your current `ADMIN_AUTH_KEY` is preserved, and active S3 config is kept by default. If the backup was encrypted with an older `APP_ENCRYPTION_KEY`, supply it in the restore dialog to decrypt and automatically re-encrypt all stored API keys for the new host.
+- **Offline CLI restore**:
+
+```bash
+# Restore latest snapshot directly from S3 (configured in .env or DB)
+npm run backup:restore -- --from-s3
+
+# Restore a local .bsbak archive created under a previous APP_ENCRYPTION_KEY
+npm run backup:restore -- --file ./bitsearch-20260801T030000Z.bsbak --old-encryption-key <OLD_KEY>
+
+# In the Docker runner image (without tsx):
+docker exec -it bitsearch node dist/server/cli/restore-backup.js --from-s3
+```
+
+> **Important**: Store a copy of `APP_ENCRYPTION_KEY` in your password manager alongside your S3 credentials so you can always decrypt `.bsbak` archives after a total host failure.
 ---
 
 ## Health Check

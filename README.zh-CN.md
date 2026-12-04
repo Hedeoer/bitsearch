@@ -285,6 +285,10 @@ bash scripts/start.sh
 | `APP_PORT` | 否 | `8097` | 宿主机与容器内暴露的 TCP 端口 |
 | `APP_HOST` | 否 | `0.0.0.0` | 容器内监听地址 |
 | `TRUST_PROXY` | 否 | `false` | 部署在 Nginx、Caddy、Traefik 等反向代理后方时设为 `true` |
+| `COOKIE_SECURE` | 否 | `auto` | 管理会话 Cookie 的 `Secure` 策略（`auto` 自动跟随 `req.secure` / `X-Forwarded-Proto`，原生支持局域网无 TLS 明文 HTTP 登录） |
+| `ALLOW_PRIVATE_HTTP` | 否 | `true` | 允许私网/局域网主机（RFC1918、Docker 服务名、`.local`/`.lan`/`.internal`）在 Provider URL、`allowedOrigins` 及 S3 备份地址中使用 `http://` |
+| `TZ` | 否 | `UTC` | 定时备份 Cron 使用的服务端时区（如 `Asia/Shanghai`） |
+| `BACKUP_ENABLED` / `BACKUP_S3_*` | 否 | `false` / — | 可选的 S3 兼容定时备份默认凭据、Cron 周期与保留份数（也可直接在 **管理控制台 → Backups** 配置与恢复） |
 | `DATABASE_PATH` | 否 | `/app/data/bitsearch.db` | 容器内 SQLite 数据库路径（已挂载至 `bitsearch_data` 卷） |
 | `RUNTIME_SECRETS_FILE` | 否 | `/app/data/runtime-secrets.json` | 可选，覆盖运行时密钥持久化文件的路径 |
 | `APP_ENCRYPTION_KEY` | 否（自动） | 32 字节十六进制字符串 | 加密已存储的提供商 API 密钥（跨重启必须保持不变） |

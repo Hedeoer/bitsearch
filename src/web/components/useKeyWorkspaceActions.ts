@@ -2,6 +2,7 @@ import { useState, type Dispatch, type SetStateAction } from "react";
 import type { ProviderKeyRecord } from "@shared/contracts";
 import { apiRequest } from "../api";
 import { getErrorMessage } from "../format";
+import { copyText } from "../lib/clipboard";
 import type { ToastTone } from "./Feedback";
 import {
   buildActionIds,
@@ -222,8 +223,12 @@ export function useKeyWorkspaceActions(config: ActionConfig) {
     updatePendingIds(setCopyingIds, [id], true);
     try {
       const secret = config.revealedValues[id] ?? (await fetchSecret(id));
-      await navigator.clipboard.writeText(secret);
-      config.onToast("success", "Key copied to clipboard");
+      const copyResult = await copyText(secret, {
+        label: `${config.provider} API Key`,
+      });
+      if (copyResult === "copied") {
+        config.onToast("success", "Key copied to clipboard");
+      }
     } catch (error) {
       config.onToast("error", getErrorMessage(error, "Failed to copy the key"));
     } finally {
