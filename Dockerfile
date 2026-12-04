@@ -1,5 +1,5 @@
-# ── Stage 1: Builder ──────────────────────────────────────────────────────────
-FROM node:22-alpine AS builder
+# ── Stage 1: Builder (runs natively on build host) ────────────────────────────
+FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 
 WORKDIR /build
 
@@ -12,7 +12,15 @@ COPY index.html ./
 
 RUN npm run build
 
-# ── Stage 2: Runner ───────────────────────────────────────────────────────────
+# ── Stage 2: Production dependencies (pure JS runtime, built natively) ────────
+FROM --platform=$BUILDPLATFORM node:22-alpine AS prod-deps
+
+WORKDIR /deps
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+
+# ── Stage 3: Runner (target architecture) ─────────────────────────────────────
 FROM node:22-alpine AS runner
 
 ENV NODE_ENV=production
@@ -23,11 +31,8 @@ RUN apk add --no-cache su-exec \
 
 WORKDIR /app
 
-# Install production dependencies only
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-
-# Copy build artifacts
+COPY package.json ./
+COPY --from=prod-deps /deps/node_modules ./node_modules
 COPY --from=builder /build/dist ./dist
 COPY scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
 
