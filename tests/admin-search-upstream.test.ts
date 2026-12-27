@@ -53,6 +53,34 @@ test("search routing settings require auth, save independently and preserve lega
       assert.equal(getSystemSettings(context.db).searchUpstreamMode, "tavily_only");
       assert.equal(getSystemSettings(context.db).defaultSearchModel, before.defaultSearchModel);
     }
+
+    const searchUpstreamOrder = ["keenable", "tavily", "search_engine"];
+    const saveOrder = await fetch(`${url}/search-upstream`, {
+      method: "PUT", headers, body: JSON.stringify({ searchUpstreamOrder }),
+    });
+    assert.equal(saveOrder.status, 200);
+    assert.deepEqual(await saveOrder.json(), { searchUpstreamOrder });
+
+    const unrelatedSave = await fetch(`${url}/system`, {
+      method: "PUT", headers, body: JSON.stringify({ ...legacyPayload, logRetentionDays: 23 }),
+    });
+    assert.equal(unrelatedSave.status, 200);
+    assert.deepEqual((await unrelatedSave.json()).searchUpstreamOrder, searchUpstreamOrder);
+
+    for (const invalidOrder of [[], ["keenable", "keenable"], ["firecrawl"]]) {
+      const invalidSave = await fetch(`${url}/search-upstream`, {
+        method: "PUT", headers, body: JSON.stringify({ searchUpstreamOrder: invalidOrder }),
+      });
+      assert.equal(invalidSave.status, 400);
+      assert.deepEqual(getSystemSettings(context.db).searchUpstreamOrder, searchUpstreamOrder);
+    }
+
+    const restoreLegacy = await fetch(`${url}/search-upstream`, {
+      method: "PUT", headers, body: JSON.stringify({ searchUpstreamMode: "llm_first" }),
+    });
+    assert.equal(restoreLegacy.status, 200);
+    assert.deepEqual(await restoreLegacy.json(), { searchUpstreamMode: "llm_first" });
+    assert.equal(getSystemSettings(context.db).searchUpstreamOrder, undefined);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

@@ -11,6 +11,13 @@ import {
   markKeyUsage,
 } from "../repos/provider-repo.js";
 import { HttpRequestError } from "../lib/http.js";
+import { KeenablePageError } from "./keenable-client.js";
+
+const KEENABLE_COOLDOWN_MS = 60_000;
+
+export function keyCooldownMs(provider: KeyPoolProvider, retryable: boolean): number {
+  return provider === "keenable" && retryable ? KEENABLE_COOLDOWN_MS : 0;
+}
 
 type FetchExecutor<TInput, TResult> = (
   provider: KeyPoolProvider,
@@ -36,8 +43,12 @@ function previewResult(result: unknown): string | null {
   }
 }
 
-function classifyErrorType(error: unknown): string {
+export function classifyErrorType(error: unknown, provider?: KeyPoolProvider): string {
   if (error instanceof HttpRequestError) {
+    if (provider === "keenable") {
+      if (error.statusCode === 402) return "quota_exhausted";
+      if (error.statusCode === 401) return "authentication_error";
+    }
     if (error.statusCode === 429) {
       return "rate_limit";
     }
@@ -58,8 +69,14 @@ function classifyErrorType(error: unknown): string {
   return "network_error";
 }
 
-export function isFailoverError(error: unknown): { retryable: boolean; statusCode: number | null; message: string } {
+export function isFailoverError(error: unknown, provider?: KeyPoolProvider): { retryable: boolean; statusCode: number | null; message: string } {
   if (error instanceof HttpRequestError) {
+    if (provider === "keenable") {
+      const status = error.statusCode;
+      const retryable = status === 401 || status === 402 || status === 408 || status === 429 ||
+        (status !== null && status >= 500 && (!(error instanceof KeenablePageError) || error.retryable !== false));
+      return { retryable, statusCode: status, message: error.message };
+    }
     const retryable =
       error.statusCode === 429 ||
       error.statusCode === 408 ||
@@ -67,7 +84,11 @@ export function isFailoverError(error: unknown): { retryable: boolean; statusCod
       error.statusCode === 432 ||
       error.statusCode === 433 ||
       (error.statusCode !== null && error.statusCode >= 500);
-    return { retryable, statusCode: error.statusCode, message: error.message };
+    return {
+      retryable,
+      statusCode: error.statusCode,
+      message: error.message,
+    };
   }
   if (error instanceof DOMException && error.name === "TimeoutError") {
     return { retryable: true, statusCode: null, message: error.message };
@@ -85,6 +106,7 @@ export async function runWithKeyPool<TInput, TResult>(
   targetUrl: string,
   input: TInput,
   executor: FetchExecutor<TInput, TResult>,
+  logResult?: (result: TResult) => { preview: string; metadata: Record<string, unknown> },
 ): Promise<RouterResult<TResult>> {
   const requestId = nanoid();
   const startedAt = Date.now();
@@ -129,6 +151,7 @@ export async function runWithKeyPool<TInput, TResult>(
           errorType: null,
           providerBaseUrl: providerConfig.baseUrl,
         });
+        const details = logResult?.(result);
         insertRequestLog(context.db, {
           id: requestId,
           toolName,
@@ -141,20 +164,21 @@ export async function runWithKeyPool<TInput, TResult>(
           durationMs: Date.now() - startedAt,
           errorSummary: null,
           inputJson: input as Record<string, unknown>,
-          resultPreview: previewResult(result),
+          resultPreview: previewResult(details?.preview ?? result),
           messages: null,
           providerOrder: routing.effectiveProviderOrder,
           metadata: {
             genericRoutingMode: routing.mode,
             requestedProviderOrder: routing.requestedProviderOrder,
             effectiveProviderOrder: routing.effectiveProviderOrder,
+            ...details?.metadata,
           },
         });
         insertAttemptLogs(context.db, attemptLogs);
         return { ok: true, data: result };
       } catch (error) {
-        const info = isFailoverError(error);
-        markKeyUsage(context.db, key.id, info.statusCode, info.message);
+        const info = isFailoverError(error, provider);
+        markKeyUsage(context.db, key.id, info.statusCode, info.message, keyCooldownMs(provider, info.retryable));
         attemptLogs.push({
           requestLogId: requestId,
           provider,
@@ -164,7 +188,7 @@ export async function runWithKeyPool<TInput, TResult>(
           statusCode: info.statusCode,
           durationMs: Date.now() - attemptStarted,
           errorSummary: info.message,
-          errorType: classifyErrorType(error),
+          errorType: classifyErrorType(error, provider),
           providerBaseUrl: providerConfig.baseUrl,
         });
         if (!info.retryable) {

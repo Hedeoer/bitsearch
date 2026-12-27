@@ -8,8 +8,8 @@ import { z } from "zod";
 import { nanoid } from "nanoid";
 import {
   type GenericRoutingSnapshot,
-  type KeyPoolProvider,
   type SearchUpstreamMode,
+  type SearchUpstreamProvider,
   REMOTE_PROVIDERS,
   SEARCH_ENGINE_PROVIDER,
   type ToolSurfaceSnapshot,
@@ -42,13 +42,16 @@ import {
   firecrawlScrape,
   firecrawlSearch,
 } from "../providers/firecrawl-client.js";
-import { runWithKeyPool } from "../providers/fetch-router.js";
+import { keenableFetch, keenableSearch } from "../providers/keenable-client.js";
+import { classifyErrorType, isFailoverError, keyCooldownMs, runWithKeyPool } from "../providers/fetch-router.js";
 import { processPlanningPhase } from "../services/planning-engine.js";
 import {
   requireSearchEngineConfig,
 } from "../services/search-engine-service.js";
 import {
   resolveUpstreamOrder,
+  upstreamProvider,
+  type SearchUsage,
   runUpstreamSearch,
   UpstreamSearchError,
   type UpstreamSearchOutcome,
@@ -92,6 +95,7 @@ function logSearchRequest(
     finalProvider: string | null;
     finalKeyFingerprint?: string | null;
     searchUpstreamMode: SearchUpstreamMode;
+    searchUpstreamOrder?: SearchUpstreamProvider[];
     attemptLogs: SearchAttemptLog[];
   },
 ): void {
@@ -100,7 +104,7 @@ function logSearchRequest(
     id: requestId,
     toolName: payload.toolName,
     targetUrl: payload.targetUrl ?? null,
-    strategy: payload.searchUpstreamMode,
+    strategy: payload.searchUpstreamOrder ? "ordered" : payload.searchUpstreamMode,
     finalProvider: payload.finalProvider,
     finalKeyFingerprint: payload.finalKeyFingerprint ?? null,
     attempts: payload.attemptLogs.length,
@@ -110,7 +114,7 @@ function logSearchRequest(
     inputJson: payload.inputJson ?? null,
     resultPreview: payload.resultPreview ?? null,
     messages: payload.messages ?? null,
-    providerOrder: resolveUpstreamOrder(payload.searchUpstreamMode).map((upstream) => upstream === "llm" ? "search_engine" : "tavily"),
+    providerOrder: resolveUpstreamOrder(payload.searchUpstreamMode, payload.searchUpstreamOrder).map(upstreamProvider),
     metadata: {
       genericRoutingMode: routing.mode,
       requestedProviderOrder: routing.requestedProviderOrder,
@@ -129,71 +133,61 @@ async function getExtraSources(
   routing: GenericRoutingSnapshot,
   query: string,
   count: number,
-  skipProviders: KeyPoolProvider[] = [],
+  primarySources: Array<Record<string, unknown>>,
+  attemptLogs: SearchAttemptLog[],
+  recordedUsage: SearchUsage[],
 ) {
-  if (count <= 0) {
-    return [];
-  }
-  const providers = routing.effectiveProviderOrder;
   const results: Array<Record<string, unknown>> = [];
+  if (count === 0) return results;
 
-  for (const provider of providers) {
-    if (skipProviders.includes(provider)) {
-      continue;
-    }
+  const usedProviders = new Set(attemptLogs.filter((attempt) => attempt.keyFingerprint).map((attempt) => attempt.provider));
+  const seen = new Set(primarySources.map((source) => source.url));
+  for (const provider of routing.effectiveProviderOrder) {
+    if (usedProviders.has(provider)) continue;
     const config = getProviderConfig(context.db, provider);
-    if (!config?.enabled) {
-      continue;
-    }
-    const keys = getCandidateKeys(
-      context.db,
-      provider,
-      context.bootstrap.encryptionKey,
-    );
-    if (keys.length === 0) {
-      continue;
-    }
-
-    for (const key of keys) {
+    if (!config?.enabled) continue;
+    for (const key of getCandidateKeys(context.db, provider, context.bootstrap.encryptionKey)) {
+      const startedAt = Date.now();
+      const attempt = {
+        provider,
+        keyFingerprint: key.fingerprint,
+        providerBaseUrl: config.baseUrl,
+        attemptNo: attemptLogs.length + 1,
+      };
       try {
-        if (provider === "tavily") {
-          results.push(
-            ...(await tavilySearch(
-              { apiKey: key.secret, baseUrl: config.baseUrl, timeoutMs: config.timeoutMs },
-              query,
-              count,
-            )),
-          );
-        }
-        if (provider === "firecrawl") {
-          results.push(
-            ...(await firecrawlSearch(
-              { apiKey: key.secret, baseUrl: config.baseUrl, timeoutMs: config.timeoutMs },
-              query,
-              count,
-            )),
-          );
-        }
+        const client = { apiKey: key.secret, baseUrl: config.baseUrl, timeoutMs: config.timeoutMs };
+        const search = provider === "tavily" ? tavilySearch : provider === "firecrawl" ? firecrawlSearch : keenableSearch;
+        const { results: sources, usage } = await search(client, query, count - results.length);
+        if (usage) recordedUsage.push({ attemptNo: attempt.attemptNo, provider, usage });
         markKeyUsage(context.db, key.id, 200, null);
+        attemptLogs.push({ ...attempt, status: "success", statusCode: 200, errorType: null, errorSummary: null, durationMs: Date.now() - startedAt });
+        for (const source of sources) {
+          if (!source.url || seen.has(source.url)) continue;
+          results.push(source);
+          seen.add(source.url);
+          if (results.length === count) return results;
+        }
         break;
       } catch (error) {
-        markKeyUsage(
-          context.db,
-          key.id,
-          null,
-          error instanceof Error ? error.message : "Unknown search error",
-        );
+        const failure = isFailoverError(error, provider);
+        markKeyUsage(context.db, key.id, failure.statusCode, failure.message, keyCooldownMs(provider, failure.retryable));
+        attemptLogs.push({
+          ...attempt,
+          status: "failed",
+          statusCode: failure.statusCode,
+          errorType: classifyErrorType(error, provider),
+          errorSummary: failure.message,
+          durationMs: Date.now() - startedAt,
+        });
+        if (!failure.retryable) break;
       }
     }
   }
-  return results.slice(0, count);
+  return results;
 }
 
-async function buildWebFetchResult(
-  context: AppContext,
-  url: string,
-) {
-  const routing = getCurrentGenericRoutingSnapshot(context);
+async function buildWebFetchResult(context: AppContext, url: string) {
+  const routing = getCurrentGenericRoutingSnapshot(context, "web_fetch");
   const result = await runWithKeyPool(
     context,
     routing,
@@ -201,25 +195,23 @@ async function buildWebFetchResult(
     url,
     { url },
     async (provider, secret, input, timeoutMs) => {
-      if (provider === "tavily") {
-        const config = getProviderConfig(context.db, "tavily");
-        return (
-          (await tavilyExtract(
-            { apiKey: secret, baseUrl: config?.baseUrl ?? "", timeoutMs },
-            input.url,
-          )) ?? ""
-        );
-      }
-      const config = getProviderConfig(context.db, "firecrawl");
-      return (
-        (await firecrawlScrape(
-          { apiKey: secret, baseUrl: config?.baseUrl ?? "", timeoutMs },
-          input.url,
-        )) ?? ""
-      );
+      const config = getProviderConfig(context.db, provider);
+      const client = { apiKey: secret, baseUrl: config?.baseUrl ?? "", timeoutMs };
+      if (provider === "keenable") return keenableFetch(client, input.url);
+      const extract = provider === "tavily" ? tavilyExtract : firecrawlScrape;
+      return { content: (await extract(client, input.url)) ?? "", upstreamTruncated: false, upstreamTotalChars: null, usage: null };
     },
+    (result) => ({
+      preview: result.content,
+      metadata: {
+        ...(result.usage ? { usage: result.usage } : {}),
+        ...(result.upstreamTruncated ? { upstreamTruncated: true, upstreamTotalChars: result.upstreamTotalChars } : {}),
+      },
+    }),
   );
-  return result.ok ? result.data ?? "" : `Extraction failed: ${result.error}`;
+  return result.ok && result.data
+    ? result.data
+    : { content: "Extraction failed: " + result.error, upstreamTruncated: false, upstreamTotalChars: null };
 }
 
 async function buildWebMapResult(
@@ -233,7 +225,7 @@ async function buildWebMapResult(
     timeout: number;
   },
 ) {
-  const routing = getCurrentGenericRoutingSnapshot(context);
+  const routing = getCurrentGenericRoutingSnapshot(context, "web_map");
   const result = await runWithKeyPool(
     context,
     routing,
@@ -329,19 +321,19 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
   const webSearchTool = server.registerTool(
     "web_search",
     {
-      description: "Performs a deep web search and returns a bounded answer preview plus result_id/result_uri pagination metadata.",
+      description: "Performs a deep web search and returns a bounded answer preview plus result_id/result_uri pagination metadata. Optionally requests 0 to 10 additional unique sources.",
       inputSchema: z.object({
         query: z.string(),
         platform: z.string().optional().default(""),
         model: z.string().optional().default(""),
-        extra_sources: z.number().int().min(0).optional().default(0),
+        extra_sources: z.number().int().min(0).max(10).optional().default(0),
       }),
     },
     async ({ query, platform = "", model = "", extra_sources = 0 }) => {
       const startedAt = Date.now();
       const sessionId = Math.random().toString(16).slice(2, 14);
-      const routing = getCurrentGenericRoutingSnapshot(context);
-      const searchUpstreamMode = getSystemSettings(context.db).searchUpstreamMode;
+      const routing = getCurrentGenericRoutingSnapshot(context, "web_search.extra_sources");
+      const { searchUpstreamMode, searchUpstreamOrder } = getSystemSettings(context.db);
       const inputJson = { query, platform, model, extra_sources };
 
       let outcome: UpstreamSearchOutcome;
@@ -352,6 +344,7 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
           model,
           sessionId,
           mode: searchUpstreamMode,
+          order: searchUpstreamOrder,
         });
       } catch (error) {
         const message =
@@ -366,14 +359,16 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
           status: "failed",
           finalProvider: null,
           searchUpstreamMode,
+          searchUpstreamOrder,
           attemptLogs: error instanceof UpstreamSearchError ? error.attemptLogs : [],
           startedAt,
           errorSummary: message,
           inputJson,
           messages: null,
           metadata: {
-            searchUpstreamMode,
-            upstreams: resolveUpstreamOrder(searchUpstreamMode),
+            ...(searchUpstreamOrder ? { searchUpstreamOrder } : { searchUpstreamMode }),
+            upstreams: resolveUpstreamOrder(searchUpstreamMode, searchUpstreamOrder),
+            usage: error instanceof UpstreamSearchError ? error.recordedUsage : undefined,
           },
         });
         return toolJsonResult({
@@ -391,13 +386,14 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
           status: "failed",
           finalProvider: null,
           searchUpstreamMode,
+          searchUpstreamOrder,
           attemptLogs: outcome.attemptLogs,
           startedAt,
           errorSummary: content,
           inputJson,
           messages: null,
           metadata: {
-            searchUpstreamMode,
+            ...(searchUpstreamOrder ? { searchUpstreamOrder } : { searchUpstreamMode }),
             upstream: outcome.upstream,
             invalidModel: outcome.invalidModel,
           },
@@ -409,16 +405,15 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
         });
       }
 
-      // The Tavily upstream already consumed the Tavily key pool for the
-      // primary answer, so extra sources come from the remaining pools only.
-      const skipExtraProviders: KeyPoolProvider[] =
-        outcome.upstream === "tavily" ? ["tavily"] : [];
+      const mainSearchAttempts = outcome.attemptLogs.length;
       const extraSources = await getExtraSources(
         context,
         routing,
         query,
         extra_sources,
-        skipExtraProviders,
+        outcome.sources,
+        outcome.attemptLogs,
+        outcome.recordedUsage,
       );
       const mergedSources = mergeSources(outcome.sources, extraSources);
       saveSearchSession(context.db, sessionId, outcome.answer, mergedSources);
@@ -426,16 +421,16 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
         toolName: "web_search",
         status: "success",
         searchUpstreamMode,
+        searchUpstreamOrder,
         attemptLogs: outcome.attemptLogs,
         startedAt,
-        finalProvider:
-          outcome.upstream === "tavily" ? "tavily" : SEARCH_ENGINE_PROVIDER,
+        finalProvider: upstreamProvider(outcome.upstream),
         finalKeyFingerprint: outcome.keyFingerprint,
         inputJson,
         resultPreview: outcome.answer.slice(0, 280),
         messages: outcome.messages,
         metadata: {
-          searchUpstreamMode,
+          ...(searchUpstreamOrder ? { searchUpstreamOrder } : { searchUpstreamMode }),
           upstream: outcome.upstream,
           takeover: outcome.takeover,
           primaryUpstreamError: outcome.primaryUpstreamError,
@@ -444,7 +439,10 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
           tavilyRequestId: outcome.tavilyRequestId ?? undefined,
           usageCredits: outcome.usageCredits ?? undefined,
           sourcesCount: mergedSources.length,
+          mainSearchAttempts,
           extraSourcesRequested: extra_sources,
+          extraSourcesCollected: extraSources.length,
+          ...(outcome.recordedUsage.length ? { usage: outcome.recordedUsage } : {}),
         },
       });
       const artifact = saveArtifact(context, {
@@ -536,7 +534,7 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
         }),
       },
       async ({ url }) => {
-        const content = await buildWebFetchResult(context, url);
+        const { content, upstreamTruncated, upstreamTotalChars } = await buildWebFetchResult(context, url);
         const artifact = saveArtifact(context, {
           toolName: "web_fetch",
           kind: "text",
@@ -544,6 +542,7 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
           summary: {
             url,
             content_chars: content.length,
+            ...(upstreamTruncated ? { upstream_truncated: true, upstream_total_chars: upstreamTotalChars } : {}),
           },
           content,
           totalItems: null,
@@ -562,7 +561,7 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
           result_id: artifact.id,
           result_uri: artifact.uri,
           next_cursor: page?.next_cursor ?? null,
-          truncated: page?.truncated ?? false,
+          truncated: upstreamTruncated || (page?.truncated ?? false),
         });
       },
     );

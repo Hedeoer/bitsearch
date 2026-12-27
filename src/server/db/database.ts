@@ -158,6 +158,12 @@ export function applyMigrations(db: DatabaseSync): void {
     "quota_synced_at",
     "ALTER TABLE provider_keys ADD COLUMN quota_synced_at TEXT",
   );
+  ensureColumn(
+    db,
+    "provider_keys",
+    "cooldown_until",
+    "ALTER TABLE provider_keys ADD COLUMN cooldown_until TEXT",
+  );
   db.exec(
     `CREATE TABLE IF NOT EXISTS tool_result_artifacts (
       id TEXT PRIMARY KEY,
@@ -230,7 +236,7 @@ function seedSystemSettings(
 ): void {
   const defaults = [
     ["generic_routing_mode", JSON.stringify("ordered_failover")],
-    ["generic_provider_order", JSON.stringify(["tavily", "firecrawl"])],
+    ["generic_provider_order", JSON.stringify(["tavily", "firecrawl", "keenable"])],
     ["default_search_model", JSON.stringify("grok-4-fast")],
     ["log_retention_days", JSON.stringify(7)],
     ["allowed_origins", JSON.stringify([])],
@@ -255,6 +261,7 @@ function seedProviderConfigs(db: DatabaseSync, now: string): void {
   );
   stmt.run("search_engine", 0, "", "", "openai_chat_completions", 30000, now);
   stmt.run("tavily", 0, "https://api.tavily.com", "", "openai_chat_completions", 30000, now);
+  stmt.run("keenable", 0, "https://api.keenable.ai", "", "openai_chat_completions", 30000, now);
   stmt.run("firecrawl", 0, "https://api.firecrawl.dev/v2", "", "openai_chat_completions", 30000, now);
 }
 

@@ -20,7 +20,7 @@ BitSearch combines two components into a single deployable service: an HTTP-base
 
 Its core differentiator is not merely exposing search and crawl tools, but orchestrating a search-engine model alongside Tavily and Firecrawl in a disciplined retrieval loop: use the search engine to plan and search broadly, use Tavily or Firecrawl to fetch or crawl the most relevant targets, and cross-check evidence across multiple rounds before presenting conclusions. This makes BitSearch well suited for workflows that require stronger factual grounding and lower hallucination risk than one-shot search or single-pass scraping alone.
 
-The backend exposes `20` MCP tools over Streamable HTTP, routes `web_search` between the `search_engine` LLM and the Tavily key pool, routes generic page retrieval and site mapping across Tavily and Firecrawl key pools, and provides provider-specific crawl, batch scrape, and structured extraction tools for advanced workflows. All telemetry is persisted in SQLite. The frontend provides a single-user workspace for provider configuration, key pool management, quota synchronization, MCP access control, operational metrics, and request activity inspection. BitSearch does not include multi-user or team collaboration features.
+The backend exposes `20` MCP tools over Streamable HTTP, routes main search across the configured search upstreams, routes page retrieval and site mapping by provider capability, and provides provider-specific crawl, batch scrape, and structured extraction tools for advanced workflows. All telemetry is persisted in SQLite. The frontend provides a single-user workspace for provider configuration, key pool management, quota synchronization, MCP access control, operational metrics, and request activity inspection. BitSearch does not include multi-user or team collaboration features.
 
 **Project links:**
 
@@ -32,7 +32,7 @@ The backend exposes `20` MCP tools over Streamable HTTP, routes `web_search` bet
 - **20 MCP Tools:** Covers web search, provider-specific extraction, result pagination, server configuration, and query planning.
 - **Multi-Round Retrieval Loop:** Combines `search_engine`, Tavily, and Firecrawl into a coordinated search, crawl, and verification workflow rather than treating them as isolated tools.
 - **Reduced Hallucinations:** Pairs broad discovery with targeted content extraction and cross-source verification.
-- **Flexible Routing & Failover:** Supports configurable `web_search` upstream routing (`search_engine` and Tavily) as well as ordered failover across Tavily and Firecrawl for generic retrieval.
+- **Flexible Routing & Failover:** Supports independent routing for main search and generic retrieval, with Keenable available as an opt-in provider.
 - **Key Pool Management:** Supports bulk key import, enable/disable controls, health testing, notes, quota synchronization, and CSV export.
 - **Six-Phase Planning Engine:** Guides structured query decomposition and tool selection for complex research tasks.
 - **Built-In Observability:** Tracks request logs, per-attempt statuses, dashboard metrics, and recent failures in the admin console.
@@ -59,6 +59,7 @@ flowchart TB
         SearchEngine[Search Engine API<br/>OpenAI / Anthropic / Gemini-compatible]
         Tavily[Tavily API]
         Firecrawl[Firecrawl API]
+        Keenable[Keenable API]
     end
 
     SQLite[(SQLite<br/>settings, keys, logs, artifacts)]
@@ -74,14 +75,15 @@ flowchart TB
 
     Services -->|web_search| SearchEngine
     Services -->|web_search / web_fetch / web_map| Tavily
-    Services -->|web_fetch / web_map<br/>ordered failover| Firecrawl
+    Services -->|extra_sources / web_fetch / web_map| Firecrawl
+    Services -->|web_search / extra_sources / web_fetch| Keenable
     Services -->|tavily_crawl| Tavily
     Services -->|firecrawl_*| Firecrawl
 ```
 
 ![BitSearch architecture overview](docs/images/architecture.png)
 
-The MCP endpoint and Admin HTTP API share the same Express application context. The browser never accesses SQLite directly; all operations pass through authenticated admin routes, service modules, and repositories. `web_search` follows the configured search upstream routing (`search_engine`, Tavily, or automatic takeover between them), generic `web_fetch` and `web_map` calls use ordered failover across the Tavily and Firecrawl key pools, and provider-native tools invoke their respective upstream APIs directly.
+The MCP endpoint and Admin HTTP API share the same Express application context. The browser accesses SQLite through authenticated admin routes, service modules, and repositories. Main search follows its configured upstream order. Generic retrieval follows a separate order filtered by the capabilities each tool needs. Provider-specific tools call their respective upstream APIs directly.
 
 ### Why BitSearch
 
@@ -608,7 +610,7 @@ Keeping native search disabled ensures that BitSearch remains the sole web retri
 1. Start BitSearch using one of the deployment modes above.
 2. Open `http://127.0.0.1:8097` in your browser.
 3. Sign in with `ADMIN_AUTH_KEY` (configured in `.env`, or stored in `data/runtime-secrets.json` under `secrets.adminAuthKey` if auto-generated).
-4. Configure upstream provider URLs, import Tavily and Firecrawl API keys, and review the Admin and MCP access panels.
+4. Configure upstream provider URLs, import API keys for the providers you want to use, and review the Admin and MCP access panels.
 5. Use the **Overview**, **Providers**, **Keys**, and **Activity** workspaces to monitor routing posture, key health, and request traces.
 
 ### 4. Configure Providers
@@ -674,20 +676,31 @@ The admin UI displays Firecrawl quota in a compact `used / remaining` format:
 
 Internally, BitSearch derives total credits as `usedCredits + remainingCredits` for summary calculations while keeping the `used / remaining` display consistent with Tavily key cards.
 
+#### Keenable (Key Pool)
+
+Keenable is disabled by default. In **Providers**, enable it and set the request timeout. The default Base URL is `https://api.keenable.ai`. Import your own official API key in **Keys → Keenable** as text or CSV. BitSearch stores keys encrypted and rotates eligible keys in least-recently-used order. An HTTP 402 response places that Keenable key on a 60-second cooldown before it can be used again.
+
+- **Test** sends one billable Pro Search request with `max_results: 1` per enabled key being tested. Manual Test and Sync are available while Keenable is disabled for routing.
+- **Sync** reads Billing Beta. The balance shown on a key is an organization balance. BitSearch does not sum balances across keys. A sync failure leaves key health unchanged and shows the balance as unavailable.
+- Keenable participates in `web_search`, `extra_sources`, and `web_fetch` only. Adding it to main search requires explicitly choosing it under **Search Upstream**. No Keenable Map or provider-specific MCP tool is exposed.
+- Fetch requests current content and up to 50,000 characters, with no extraction prompt. BitSearch stores the Markdown returned by Keenable. If Keenable truncates the page, the initial `web_fetch` response marks it as `truncated` even if the stored text fits the preview. Pagination reads only the text Keenable returned.
+
 #### Generic Retrieval Routing
 
 Configured in the **Overview** workspace under **Configuration & Access → Routing**:
 
 | Mode | Behavior |
 |---|---|
-| `single_provider` | Uses a single configured provider for `web_fetch`, `web_map`, and `web_search` extra sources |
-| `ordered_failover` | Tries the primary provider first and fails over to the secondary provider when keys are unavailable or requests fail |
+| `single_provider` | Uses only the selected provider when it supports the tool and has an eligible key |
+| `ordered_failover` | Tries supported, available providers in the configured order. The default order is Tavily → Firecrawl → Keenable |
+
+`web_fetch` and supplemental sources can use Tavily, Firecrawl, or Keenable. `web_map` can use Tavily or Firecrawl. Set `extra_sources` to an integer from 0 to 10 for additional unique URLs. BitSearch skips providers already attempted for main search and requests only the remaining number of sources from each candidate. The call can return fewer than requested.
 
 Generic retrieval routing applies only to `web_fetch`, `web_map`, and `web_search` extra sources. Provider-specific tools (`tavily_crawl` and `firecrawl_*`) always target their named provider and never fail over across providers.
 
 #### Search Upstream Routing (`web_search`)
 
-Configured in the **Providers** workspace under **Search Upstream**. Saving this card updates only the `web_search` answer routing mode without modifying generic retrieval routing or result-budget settings:
+Configured in the **Providers** workspace under **Search Upstream**. Choose an ordered list of one to three upstreams from `search_engine`, Tavily, and Keenable. Saving changes only main search. Keenable requests up to 10 Pro results and assembles the answer from titles, URLs, and excerpts without an additional LLM call. The legacy modes keep the following behavior.
 
 | Mode | Behavior |
 |---|---|
@@ -698,7 +711,7 @@ Configured in the **Providers** workspace under **Search Upstream**. Saving this
 
 The Tavily search upstream calls `POST /search` with `search_depth: "advanced"` (2 credits), `include_answer: "advanced"`, `max_results: 5`, `chunks_per_source: 3`, and a dedicated `60,000` ms timeout, rotating across enabled Tavily keys in least-recently-used (LRU) order. HTTP status codes `432` (plan/key quota limit), `433` (PayGo limit), and `401` (invalid key) advance immediately to the next key in the pool. If Tavily returns no summarized answer, BitSearch assembles an answer locally only when usable HTTP(S) result items are present; if both the answer and usable sources are empty, the upstream attempt fails so takeover can proceed. LLM answers are validated after stripping `<think>` blocks and source-only sections. The `model` and `platform` parameters apply only to the `search_engine` upstream.
 
-`PUT /api/admin/search-upstream` accepts `{ "searchUpstreamMode": "<mode>" }` and requires an authenticated admin session. Full-system `PUT /api/admin/system` requests that omit `searchUpstreamMode` preserve the currently stored mode, falling back to `llm_first` only when no mode has been saved yet.
+`PUT /api/admin/search-upstream` requires an authenticated admin session. It accepts `{ "searchUpstreamOrder": ["keenable", "tavily", "search_engine"] }` to set an order or `{ "searchUpstreamMode": "<mode>" }` to restore a legacy mode. A `PUT /api/admin/system` request that omits both fields preserves the stored search routing.
 
 Search request logs record every upstream and key attempt along with its HTTP status code, error category, and duration. When all attempts fail, `finalProvider` is recorded as `null`, and the per-attempt log entries drive Activity filters and key-pool request/failure counters.
 
@@ -744,7 +757,7 @@ These budgets cap only the payload size returned per MCP response; they do not r
   **A:** BitSearch dynamically updates the exposed tool surface when provider readiness or manual tool exposure changes and broadcasts `notifications/tools/list_changed`. If your MCP client does not handle dynamic tool-list notifications, reload the MCP server connection or start a new session so the client refreshes its tool list.
 
 - **Q: What happens when a Tavily key runs out of quota?**
-  **A:** When a Tavily key returns HTTP `429`, `432` (plan/key limit), `433` (PayGo limit), `401`, or `5xx`, BitSearch records the failure status on that key, rotates to the next enabled Tavily key in LRU order, and logs each attempt. If all Tavily keys fail, generic retrieval (`web_fetch`, `web_map`, and extra sources) fails over to Firecrawl when `ordered_failover` is active, while `web_search` in `tavily_first` mode fails over to `search_engine`.
+  **A:** When a Tavily key returns HTTP `429`, `432` (plan/key limit), `433` (PayGo limit), `401`, or `5xx`, BitSearch records the failure status on that key, rotates to the next enabled Tavily key in LRU order, and logs each attempt. If all Tavily keys fail, generic retrieval (`web_fetch`, `web_map`, and extra sources) continues with the next compatible provider when `ordered_failover` is active, while `web_search` in `tavily_first` mode fails over to `search_engine`.
 
 - **Q: I lost `APP_ENCRYPTION_KEY`. Can I recover my stored API keys?**
   **A:** No. Provider keys are encrypted at rest with AES-256-GCM. Restore `data/runtime-secrets.json` or supply the original `APP_ENCRYPTION_KEY` to decrypt existing records. If encrypted credentials exist in SQLite but the encryption key is missing, BitSearch refuses to boot rather than silently generating a new key. If the key is permanently lost, clear the stored provider credentials and re-import your keys.
@@ -762,9 +775,9 @@ BitSearch exposes `20` MCP tools across four functional categories.
 
 #### 1. Search & Web Access
 
-- **`web_search`** — Executes deep web search via the configured search upstream (`searchUpstreamMode`: `search_engine` LLM, Tavily Search API key pool, or automatic takeover between them). Caches sources server-side and returns a bounded answer preview with pagination metadata.
+- **`web_search`** — Executes web search through the configured order of `search_engine`, Tavily, and Keenable. Caches sources server-side and returns a bounded answer preview with pagination metadata.
 - **`get_sources`** — Retrieves a bounded page of cached source links from a prior `web_search` call using its `session_id`.
-- **`web_fetch`** — Extracts clean Markdown from a target URL, stores the full result as a server-side artifact, and returns a bounded preview. Supports ordered failover across Tavily and Firecrawl key pools.
+- **`web_fetch`** — Extracts clean Markdown from a target URL, stores the full result as a server-side artifact, and returns a bounded preview. Supports ordered failover across Tavily, Firecrawl, and Keenable.
 - **`web_map`** — Discovers and maps URLs on a target site via Tavily Map or Firecrawl Map, returning a bounded preview and pagination metadata.
 
 #### 2. Provider-Specific Advanced Retrieval
@@ -956,7 +969,7 @@ src/
 │   ├── http/               # Express admin routes, session auth, and middleware
 │   ├── lib/                # Crypto, auth, HTTP helpers, and admin session store
 │   ├── mcp/                # MCP SDK tool registrations, artifacts, and transports
-│   ├── providers/          # Upstream adapters (Search Engine, Tavily, Firecrawl)
+│   ├── providers/          # Upstream adapters (Search Engine, Tavily, Firecrawl, Keenable)
 │   ├── repos/              # SQLite repositories (logs, keys, settings, artifacts)
 │   ├── services/           # Core logic (search routing, key pools, planning, access)
 │   ├── app-context.ts      # Shared AppContext interface across server modules

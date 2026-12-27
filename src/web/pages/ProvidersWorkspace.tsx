@@ -8,7 +8,7 @@ import type {
   SystemSettings,
   ToolSurfaceSnapshot,
 } from "@shared/contracts";
-import { SEARCH_ENGINE_PROVIDER } from "@shared/contracts";
+import { legacySearchProviderOrder, SEARCH_ENGINE_PROVIDER } from "@shared/contracts";
 import { ProviderDetailPanel } from "../components/providers/ProviderDetailPanel";
 import { ProbeModelsDialog } from "../components/providers/ProbeModelsDialog";
 import { SearchEngineRequestTestDialog } from "../components/providers/SearchEngineRequestTestDialog";
@@ -36,7 +36,7 @@ type ProvidersWorkspaceProps = Readonly<{
   toolSurface: ToolSurfaceSnapshot;
   onToast: (type: ToastTone, message: string) => void;
   onToolSurfaceChange: (snapshot: ToolSurfaceSnapshot) => void;
-  onSearchUpstreamChange: (mode: SystemSettings["searchUpstreamMode"]) => void;
+  onSearchUpstreamChange: (order: NonNullable<SystemSettings["searchUpstreamOrder"]>) => void;
 }>;
 
 function createRequestTestFailure(
@@ -65,6 +65,7 @@ function createRequestTestFailure(
 }
 
 export function ProvidersWorkspace(props: ProvidersWorkspaceProps) {
+  const searchUpstreamOrder = props.system.searchUpstreamOrder ?? legacySearchProviderOrder(props.system.searchUpstreamMode);
   const [selectedProvider, setSelectedProvider] = useState<RemoteProvider>(SEARCH_ENGINE_PROVIDER);
   const [visibleApiKeys, setVisibleApiKeys] = useState<Record<string, boolean>>({});
   const [isRevealingApiKey] = useState(false);
@@ -207,8 +208,8 @@ export function ProvidersWorkspace(props: ProvidersWorkspaceProps) {
       )}
 
       <SearchUpstreamCard
-        key={props.system.searchUpstreamMode}
-        mode={props.system.searchUpstreamMode}
+        key={searchUpstreamOrder.join(",")}
+        order={searchUpstreamOrder}
         loading={props.loading}
         onSaved={props.onSearchUpstreamChange}
         onToast={props.onToast}

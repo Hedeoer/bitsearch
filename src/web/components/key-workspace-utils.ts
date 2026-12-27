@@ -24,6 +24,12 @@ export type ConfirmDeleteState = {
 
 export type PendingStateSetter = Dispatch<SetStateAction<Set<string>>>;
 
+export function batchCheckTone(response: ActionResponse): "success" | "warning" | "error" | null {
+  if (response.updated === undefined && response.failed === undefined) return null;
+  if (response.failed) return response.updated ? "warning" : "error";
+  return response.updated ? "success" : "warning";
+}
+
 export function buildActionIds(selectedIds: string[], visibleKeys: ProviderKeyRecord[]): string[] {
   if (selectedIds.length > 0) {
     return selectedIds;
@@ -67,6 +73,7 @@ function quotaRemaining(item: ProviderKeyRecord): number {
     const quota = item.quota?.tavily?.key;
     return quota ? quota.limit - quota.usage : -1;
   }
+  if (item.provider === "keenable") return item.quota?.keenable?.balance?.amount ?? -1;
   return item.quota?.firecrawl?.team.remainingCredits ?? -1;
 }
 

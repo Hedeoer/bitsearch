@@ -345,8 +345,9 @@ export async function firecrawlSearch(
   config: FirecrawlClientConfig,
   query: string,
   limit: number,
-): Promise<Array<Record<string, unknown>>> {
+) {
   const data = await requestJson<{
+    creditsUsed?: number;
     data?: {
       web?: Array<{ title?: string; url?: string; description?: string }>;
     };
@@ -356,10 +357,13 @@ export async function firecrawlSearch(
     timeoutMs: config.timeoutMs,
   });
 
-  return (data.data?.web ?? []).map((item) => ({
-    title: item.title ?? "",
-    url: item.url ?? "",
-    description: item.description ?? "",
-    provider: "firecrawl",
-  }));
+  return {
+    results: (data.data?.web ?? []).map((item) => ({
+      title: item.title ?? "",
+      url: item.url ?? "",
+      description: item.description ?? "",
+      provider: "firecrawl",
+    })),
+    usage: typeof data.creditsUsed === "number" ? { credits: data.creditsUsed } : null,
+  };
 }

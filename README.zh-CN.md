@@ -20,7 +20,7 @@ BitSearch 将两个组件整合为单一可部署服务：基于 HTTP 的 Model 
 
 它的核心差异不只是暴露搜索与爬取工具，而是将搜索模型与 Tavily、Firecrawl 编排进受控的多轮检索闭环：先由搜索模型完成规划与广度搜索，再通过 Tavily 或 Firecrawl 获取或爬取高相关目标页面，最后经过多轮证据交叉核验后再输出结论。相比单次搜索或单次抓取，BitSearch 更适合需要扎实事实依据、低幻觉风险的研究工作流。
 
-后端通过 Streamable HTTP 暴露 `20` 个 MCP 工具，在 `search_engine` LLM 与 Tavily 密钥池之间路由 `web_search`，在 Tavily 与 Firecrawl 密钥池之间路由通用页面提取与站点映射操作，并为复杂场景提供供应商专属的爬取、批量抓取和结构化提取工具。所有遥测数据均持久化在 SQLite 中。前端提供面向单用户的统一工作台，涵盖提供商配置、密钥池管理、配额同步、MCP 接入控制、运行指标看板以及请求活动追踪。BitSearch 不包含多用户或团队协作特性。
+后端通过 Streamable HTTP 暴露 `20` 个 MCP 工具，按配置顺序路由 `web_search` 主搜索，并按提供商能力路由通用页面提取与站点映射操作，并为复杂场景提供供应商专属的爬取、批量抓取和结构化提取工具。所有遥测数据均持久化在 SQLite 中。前端提供面向单用户的统一工作台，涵盖提供商配置、密钥池管理、配额同步、MCP 接入控制、运行指标看板以及请求活动追踪。BitSearch 不包含多用户或团队协作特性。
 
 **项目链接：**
 
@@ -32,7 +32,7 @@ BitSearch 将两个组件整合为单一可部署服务：基于 HTTP 的 Model 
 - **20 个 MCP 工具：** 覆盖网页搜索、供应商专属提取、结果分页、服务配置与查询规划。
 - **多轮检索闭环：** 将 `search_engine`、Tavily 和 Firecrawl 组合为协同的搜索、爬取与交叉验证流程，而非彼此孤立的工具。
 - **降低检索幻觉：** 将广度发现、定向内容提取与多源交叉核查结合。
-- **灵活路由与故障转移：** 支持可配置的 `web_search` 上游路由（`search_engine` 与 Tavily），以及通用检索在 Tavily 和 Firecrawl 之间的顺序故障转移。
+- **灵活路由与故障转移：** 主搜索与通用检索可独立配置路由，两者均可选用 Keenable。
 - **密钥池管理：** 支持批量导入密钥、启用/禁用控制、连通性测试、备注、配额同步与 CSV 导出。
 - **六阶段规划引擎：** 为复杂研究任务提供结构化的查询拆解与工具选型引导。
 - **内置可观测性：** 在管理控制台中记录请求日志、单次尝试状态、仪表盘指标与近期错误。
@@ -59,6 +59,7 @@ flowchart TB
         SearchEngine[Search Engine API<br/>OpenAI / Anthropic / Gemini-compatible]
         Tavily[Tavily API]
         Firecrawl[Firecrawl API]
+        Keenable[Keenable API]
     end
 
     SQLite[(SQLite<br/>settings, keys, logs, artifacts)]
@@ -74,14 +75,15 @@ flowchart TB
 
     Services -->|web_search| SearchEngine
     Services -->|web_search / web_fetch / web_map| Tavily
-    Services -->|web_fetch / web_map<br/>ordered failover| Firecrawl
+    Services -->|extra_sources / web_fetch / web_map| Firecrawl
+    Services -->|web_search / extra_sources / web_fetch| Keenable
     Services -->|tavily_crawl| Tavily
     Services -->|firecrawl_*| Firecrawl
 ```
 
 ![BitSearch 架构概览](docs/images/architecture.png)
 
-MCP 端点与管理 HTTP API 共享同一个 Express 应用上下文。浏览器不会直接读写 SQLite，所有操作均经过已认证的管理路由、服务模块和仓储层。`web_search` 遵循所配置的搜索上游路由（`search_engine`、Tavily 或二者之间的自动接管），通用 `web_fetch` 和 `web_map` 调用在 Tavily 与 Firecrawl 密钥池之间执行顺序故障转移，供应商原生工具则直接调用各自对应的上游 API。
+MCP 端点与管理 HTTP API 共享同一个 Express 应用上下文。浏览器通过已认证的管理路由访问 SQLite，服务模块和仓储层负责读写。主搜索遵循所配置的上游顺序。通用检索使用单独的路由顺序，并根据工具能力筛选提供商。供应商专属工具直接调用对应的上游 API。
 
 ### 为什么选择 BitSearch
 
@@ -608,7 +610,7 @@ codex -C /path/to/project
 1. 使用上述任一部署模式启动 BitSearch。
 2. 在浏览器中打开 `http://127.0.0.1:8097`。
 3. 使用 `ADMIN_AUTH_KEY` 登录（来自 `.env`，或自动生成时位于 `data/runtime-secrets.json` 的 `secrets.adminAuthKey` 字段）。
-4. 配置上游提供商 Base URL，导入 Tavily 与 Firecrawl API 密钥，并检查管理端与 MCP 接入面板。
+4. 配置上游提供商 Base URL，为所选供应商导入 API 密钥，并检查管理端与 MCP 接入面板。
 5. 通过 **Overview**、**Providers**、**Keys** 和 **Activity** 四个工作区监控路由态势、密钥健康度与请求轨迹。
 
 ### 4. 配置上游提供商
@@ -674,20 +676,31 @@ Firecrawl 负责 `web_fetch`（页面抓取转 Markdown）、`web_map`（站点 
 
 在内部计算中，BitSearch 以 `usedCredits + remainingCredits` 推导总额度，并在界面上保持与 Tavily 卡片一致的 `已用 / 剩余` 展示格式。
 
+#### Keenable（密钥池）
+
+Keenable 默认关闭。在 **Providers** 启用并设置请求超时，默认 Base URL 为 `https://api.keenable.ai`。在 **Keys → Keenable** 通过文本或 CSV 导入自备的官方 API 密钥。BitSearch 加密保存密钥，并按最近最少使用的顺序尝试符合条件的密钥。收到 HTTP 402 后，该 Keenable 密钥冷却 60 秒再恢复参与轮换。
+
+- **Test** 对每把参与测试的已启用密钥发送一次付费 Pro Search 请求，固定 `max_results: 1`。Keenable 停用时，仍可手动测试已启用的密钥和同步余额。
+- **Sync** 从 Billing Beta 读取余额。每把密钥卡片显示的是组织余额，密钥池不会把这些余额相加。同步失败时余额显示不可用，密钥健康状态保持不变。
+- Keenable 只参与 `web_search` 主搜索、`extra_sources` 和 `web_fetch`。加入主搜索需要在 **Search Upstream** 显式选择。它不提供站点映射或供应商专属 MCP 工具。
+- 抓取固定请求实时内容，最多 50,000 字符，无提取 Prompt。BitSearch 保存 Keenable 实际返回的 Markdown。上游截断页面时，即使正文能放入首次预览，`web_fetch` 也会标记 `truncated`。分页只能读取已抓取的部分。
+
 #### 通用检索路由（Generic Retrieval Routing）
 
 在 **Overview** 工作区的 **Configuration & Access → Routing** 中配置：
 
 | 模式 | 行为 |
 |---|---|
-| `single_provider` | `web_fetch`、`web_map` 与 `web_search` 补充来源仅使用单一指定提供商 |
-| `ordered_failover` | 优先使用主提供商，当无可用密钥或请求失败时自动回退到备选提供商 |
+| `single_provider` | 只使用指定提供商，该提供商须支持当前工具且有可用密钥 |
+| `ordered_failover` | 按设置的顺序尝试支持当前工具且可用的提供商。默认顺序为 Tavily → Firecrawl → Keenable |
+
+`web_fetch` 和补充来源可使用 Tavily、Firecrawl 或 Keenable。`web_map` 仅可使用 Tavily 或 Firecrawl。`extra_sources` 接受 0 至 10 的整数，表示希望增加的不同 URL 数量。BitSearch 跳过已经参与主搜索的提供商，每次只请求剩余缺口，实际返回数可能少于请求数。
 
 通用检索路由仅作用于 `web_fetch`、`web_map` 和 `web_search` 补充来源。供应商专属工具（`tavily_crawl` 与 `firecrawl_*`）始终直接调用其命名提供商，不会跨提供商故障转移。
 
 #### 搜索上游路由（`web_search`）
 
-在 **Providers** 工作区的 **Search Upstream** 卡片中配置。保存该卡片仅更新 `web_search` 的答案上游模式，不会改动通用检索路由或结果预算设置：
+在 **Providers → Search Upstream** 中从 `search_engine`、Tavily 和 Keenable 选择一至三家并排列顺序。保存仅影响主搜索。Keenable 使用 Pro 搜索，最多请求 10 条，用标题、URL 和摘录组装答案，无需额外调用 LLM。四种旧模式继续按下表运行。
 
 | 模式 | 行为 |
 |---|---|
@@ -698,7 +711,7 @@ Firecrawl 负责 `web_fetch`（页面抓取转 Markdown）、`web_map`（站点 
 
 Tavily 搜索上游调用 `POST /search`，固定使用 `search_depth: "advanced"`（每次消耗 2 credits）、`include_answer: "advanced"`、`max_results: 5`、`chunks_per_source: 3` 以及独立的 `60,000` ms 超时，并按最近最少使用（LRU）顺序轮换已启用的 Tavily 密钥。遇到 HTTP `432`（套餐/密钥额度上限）、`433`（PayGo 上限）或 `401`（密钥无效）时，会立即切换到池中的下一把密钥。若 Tavily 未返回总结答案，BitSearch 仅在存在有效 HTTP(S) 结果条目时才会本地组装答案；若总结答案与有效来源同时为空，则判定该上游尝试失败，以便触发接管流程。LLM 答案会在剥离 `<think>` 思考块并分离纯来源段落后校验是否为空。`model` 与 `platform` 参数仅对 `search_engine` 上游生效。
 
-`PUT /api/admin/search-upstream` 接收 `{ "searchUpstreamMode": "<mode>" }` 并要求已登录的管理会话。完整系统设置接口 `PUT /api/admin/system` 在请求体省略 `searchUpstreamMode` 时会保留数据库中已保存的模式，仅在尚未保存过任何模式时回退至默认 `llm_first`。
+`PUT /api/admin/search-upstream` 要求已登录的管理会话。用 `{ "searchUpstreamOrder": ["keenable", "tavily", "search_engine"] }` 保存指定顺序，用 `{ "searchUpstreamMode": "<mode>" }` 恢复旧模式。`PUT /api/admin/system` 同时省略这两个字段时保留已保存的主搜索路由。
 
 搜索请求日志会完整记录每一次上游与密钥尝试及其 HTTP 状态码、错误分类和耗时。当所有尝试均失败时，`finalProvider` 记录为 `null`，由各条尝试记录支撑 Activity 筛选器及密钥池的请求数/失败数统计。
 
@@ -744,7 +757,7 @@ Tavily 搜索上游调用 `POST /search`，固定使用 `search_depth: "advanced
   **答：** 当提供商可用性或手动工具开关发生变化时，BitSearch 会动态更新暴露的工具列表并广播 `notifications/tools/list_changed`。如果客户端不支持动态工具列表通知，请在客户端中重新加载 MCP 服务器连接或新建会话以刷新工具列表。
 
 - **问：Tavily 密钥额度耗尽后会发生什么？**
-  **答：** 当某把 Tavily 密钥返回 HTTP `429`、`432`（套餐/密钥额度上限）、`433`（PayGo 上限）、`401` 或 `5xx` 时，BitSearch 会在该密钥上记录失败状态，按 LRU 顺序轮换到下一把已启用的 Tavily 密钥，并记录每次尝试明细。若所有 Tavily 密钥均失败，通用检索（`web_fetch`、`web_map` 及补充来源）在 `ordered_failover` 模式下会自动切换到 Firecrawl，而 `tavily_first` 模式下的 `web_search` 会自动切换到 `search_engine`。
+  **答：** 当某把 Tavily 密钥返回 HTTP `429`、`432`（套餐/密钥额度上限）、`433`（PayGo 上限）、`401` 或 `5xx` 时，BitSearch 会在该密钥上记录失败状态，按 LRU 顺序轮换到下一把已启用的 Tavily 密钥，并记录每次尝试明细。若所有 Tavily 密钥均失败，通用检索（`web_fetch`、`web_map` 及补充来源）在 `ordered_failover` 模式下会继续尝试支持该工具的下一家提供商，而 `tavily_first` 模式下的 `web_search` 会自动切换到 `search_engine`。
 
 - **问：丢失了 `APP_ENCRYPTION_KEY`，还能恢复已保存的 API 密钥吗？**
   **答：** 不能。提供商密钥采用 AES-256-GCM 加密存储，必须恢复 `data/runtime-secrets.json` 或提供原 `APP_ENCRYPTION_KEY` 才能解密已有记录。若 SQLite 中存在已加密的凭证但缺少加密密钥，BitSearch 会拒绝启动，以避免静默生成新密钥导致数据不可读。如果密钥已无法找回，只能清空已保存的提供商凭证并重新导入密钥。
@@ -762,9 +775,9 @@ BitSearch 向 MCP 客户端暴露四大类共 `20` 个工具。
 
 #### 1. 搜索与网页访问
 
-- **`web_search`** — 通过所配置的搜索上游（`searchUpstreamMode`：`search_engine` LLM、Tavily Search API 密钥池或二者自动接管）执行深度网页搜索。服务端缓存来源列表，返回有界答案预览及分页元数据。
+- **`web_search`** — 按所配置的 `search_engine`、Tavily 和 Keenable 顺序执行网页搜索。服务端缓存来源列表，返回有界答案预览及分页元数据。
 - **`get_sources`** — 使用前一次 `web_search` 返回的 `session_id`，分页读取缓存的来源链接列表。
-- **`web_fetch`** — 提取目标 URL 的纯净 Markdown 内容，将完整结果保存为服务端 artifact 并返回有界预览。支持在 Tavily 与 Firecrawl 密钥池之间顺序故障转移。
+- **`web_fetch`** — 提取目标 URL 的纯净 Markdown 内容，将完整结果保存为服务端 artifact 并返回有界预览。支持在 Tavily、Firecrawl 和 Keenable 密钥池之间顺序故障转移。
 - **`web_map`** — 通过 Tavily Map 或 Firecrawl Map 发现并映射目标站点的 URL 结构，返回有界预览及分页元数据。
 
 #### 2. 供应商专属高级检索
@@ -956,7 +969,7 @@ src/
 │   ├── http/               # Express admin routes, session auth, and middleware
 │   ├── lib/                # Crypto, auth, HTTP helpers, and admin session store
 │   ├── mcp/                # MCP SDK tool registrations, artifacts, and transports
-│   ├── providers/          # Upstream adapters (Search Engine, Tavily, Firecrawl)
+│   ├── providers/          # Upstream adapters (Search Engine, Tavily, Firecrawl, Keenable)
 │   ├── repos/              # SQLite repositories (logs, keys, settings, artifacts)
 │   ├── services/           # Core logic (search routing, key pools, planning, access)
 │   ├── app-context.ts      # Shared AppContext interface across server modules

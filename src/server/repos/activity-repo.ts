@@ -94,7 +94,7 @@ function buildActivityWhere(query: ActivityQuery): SqlParts {
     params.push(SLOW_REQUEST_THRESHOLD_MS);
   }
   if (query.onlyFallback) {
-    conditions.push("rl.attempts > 1");
+    conditions.push("COALESCE(json_extract(rl.metadata_json, '$.mainSearchAttempts'), rl.attempts) > 1");
   }
 
   return {

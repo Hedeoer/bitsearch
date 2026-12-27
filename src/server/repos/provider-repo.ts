@@ -275,14 +275,16 @@ export function getCandidateKeys(
   db: AppDatabase,
   provider: KeyPoolProvider,
   encryptionKey: string,
+  includeCoolingDown = false,
 ): Array<ProviderKeyRecord & { secret: string }> {
   const rows = db.sqlite
     .prepare(
       `SELECT * FROM provider_keys
        WHERE provider = ? AND enabled = 1
+         AND (? OR cooldown_until IS NULL OR cooldown_until <= ?)
        ORDER BY COALESCE(last_used_at, created_at) ASC, created_at ASC`,
     )
-    .all(provider) as unknown as ProviderKeyRow[];
+    .all(provider, Number(includeCoolingDown), db.now()) as unknown as ProviderKeyRow[];
 
   return rows.map((row) => ({
     ...mapProviderKey(row),
@@ -312,12 +314,15 @@ export function markKeyUsage(
   id: string,
   statusCode: number | null,
   errorSummary: string | null,
+  cooldownMs = 0,
 ): void {
+  const now = db.now();
+  const cooldownUntil = cooldownMs ? new Date(Date.parse(now) + cooldownMs).toISOString() : null;
   db.sqlite
     .prepare(
       `UPDATE provider_keys
-       SET last_used_at = ?, last_status_code = ?, last_error = ?, updated_at = ?
+       SET last_used_at = ?, last_status_code = ?, last_error = ?, updated_at = ?, cooldown_until = ?
        WHERE id = ?`,
     )
-    .run(db.now(), statusCode, errorSummary, db.now(), id);
+    .run(now, statusCode, errorSummary, now, cooldownUntil, id);
 }

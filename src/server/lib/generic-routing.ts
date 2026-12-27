@@ -1,7 +1,15 @@
-import type { KeyPoolProvider } from "../../shared/contracts.js";
+import { KEY_POOL_PROVIDERS, type KeyPoolProvider } from "../../shared/contracts.js";
 import type { GenericRoutingMode, SystemSettings } from "../../shared/tool-surface.js";
 
-const DEFAULT_PROVIDER_ORDER: KeyPoolProvider[] = ["tavily", "firecrawl"];
+const DEFAULT_PROVIDER_ORDER: KeyPoolProvider[] = [...KEY_POOL_PROVIDERS];
+
+export const GENERIC_TOOL_CAPABILITIES = {
+  web_fetch: KEY_POOL_PROVIDERS,
+  web_map: ["tavily", "firecrawl"],
+  "web_search.extra_sources": KEY_POOL_PROVIDERS,
+} as const satisfies Record<string, readonly KeyPoolProvider[]>;
+
+export type GenericRoutedTool = keyof typeof GENERIC_TOOL_CAPABILITIES;
 
 type LegacyFetchMode = "strict_firecrawl" | "strict_tavily" | "auto_ordered";
 

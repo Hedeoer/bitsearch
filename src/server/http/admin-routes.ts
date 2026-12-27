@@ -118,14 +118,18 @@ export function createAdminRouter(context: AppContext): Router {
   });
 
   router.put("/system", (req, res) => {
-    saveSystemSettings(context.db, parseSystemSettingsPayload(req.body ?? {}, allowHttpLocal));
+    const settings = parseSystemSettingsPayload(req.body ?? {}, allowHttpLocal);
+    runWithToolSurfaceBroadcast(() => saveSystemSettings(context.db, settings));
     res.json(getSystemSettings(context.db));
   });
 
   router.put("/search-upstream", (req, res) => {
     const payload = parseSearchUpstreamSettingsPayload(req.body ?? {});
     saveSystemSettings(context.db, payload);
-    res.json({ searchUpstreamMode: getSystemSettings(context.db).searchUpstreamMode });
+    const settings = getSystemSettings(context.db);
+    res.json("searchUpstreamOrder" in payload
+      ? { searchUpstreamOrder: settings.searchUpstreamOrder }
+      : { searchUpstreamMode: settings.searchUpstreamMode });
   });
 
   router.get("/tool-surface", (_req, res) => {

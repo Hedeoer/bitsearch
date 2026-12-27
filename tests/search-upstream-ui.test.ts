@@ -25,6 +25,8 @@ test("Overview routing retains its original controls without the search-upstream
   assert.match(html, /Routing Mode/);
   assert.match(html, /MCP result budget/);
   assert.match(html, /Save Routing/);
+  assert.match(html, /Web Map supports Tavily and Firecrawl/);
+  assert.match(html, /<option value="keenable">Keenable/);
   assert.doesNotMatch(html, /search-upstream-mode|Search Upstream/);
 });
 
@@ -48,5 +50,6 @@ test("Providers renders the independently saved search-upstream control", () => 
   assert.match(html, /id="search-upstream-mode"/);
   assert.match(html, /for="search-upstream-mode"/);
   assert.match(html, /Save Search Upstream/);
+  assert.match(html, /<option value="keenable">Keenable/);
   assert.match(html, /MCP Tool Exposure/);
 });

@@ -7,7 +7,7 @@ import type {
 
 export const EMPTY_SYSTEM: SystemSettings = {
   genericRoutingMode: "ordered_failover",
-  genericProviderOrder: ["tavily", "firecrawl"],
+  genericProviderOrder: ["tavily", "firecrawl", "keenable"],
   searchUpstreamMode: "llm_first",
   defaultSearchModel: "grok-4-fast",
   logRetentionDays: 7,
@@ -30,7 +30,7 @@ export const EMPTY_MCP_ACCESS: McpAccessInfo = {
 export const EMPTY_TOOL_SURFACE: ToolSurfaceSnapshot = {
   genericRouting: {
     mode: "ordered_failover",
-    requestedProviderOrder: ["tavily", "firecrawl"],
+    requestedProviderOrder: ["tavily", "firecrawl", "keenable"],
     effectiveProviderOrder: [],
     affectedTools: ["web_fetch", "web_map", "web_search.extra_sources"],
     unaffectedTools: [],

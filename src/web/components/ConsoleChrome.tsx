@@ -51,7 +51,7 @@ const NAV_ITEMS: NavItem[] = [
     icon: Server,
     label: "Providers",
     title: "Integration Control",
-    description: "Manage Search Engine, Tavily, and Firecrawl provider configuration.",
+    description: "Manage Search Engine, Tavily, Firecrawl, and Keenable provider configuration.",
     group: "Configure",
   },
   {

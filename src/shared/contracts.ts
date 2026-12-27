@@ -5,6 +5,8 @@ export {
   PLANNING_LAYER_TOOLS,
   PROVIDER_LAYER_TOOLS,
   SEARCH_UPSTREAM_MODES,
+  SEARCH_UPSTREAM_PROVIDERS,
+  legacySearchProviderOrder,
   TOOL_HIDDEN_REASONS,
 } from "./tool-surface.js";
 export type {
@@ -14,6 +16,7 @@ export type {
   HiddenToolRecord,
   ProviderCapabilitySnapshot,
   SearchUpstreamMode,
+  SearchUpstreamProvider,
   SystemSettings,
   ToolHiddenReason,
   ToolSurfaceSnapshot,
@@ -26,8 +29,8 @@ export const SEARCH_ENGINE_API_FORMATS = [
   "anthropic_messages",
   "google_gemini",
 ] as const;
-export const REMOTE_PROVIDERS = [SEARCH_ENGINE_PROVIDER, "tavily", "firecrawl"] as const;
-export const KEY_POOL_PROVIDERS = ["tavily", "firecrawl"] as const;
+export const KEY_POOL_PROVIDERS = ["tavily", "firecrawl", "keenable"] as const;
+export const REMOTE_PROVIDERS = [SEARCH_ENGINE_PROVIDER, ...KEY_POOL_PROVIDERS] as const;
 export const REQUEST_STATUSES = ["success", "failed"] as const;
 export const ACTIVITY_TIME_PRESETS = [
   "all",
@@ -98,7 +101,13 @@ export interface FirecrawlHistoricalQuotaSnapshot {
   endDate: string | null;
 }
 
+export interface KeenableBalance {
+  amount: number;
+  currency: string;
+}
+
 export interface ProviderKeyQuotaSnapshot {
+  keenable?: { balance: KeenableBalance | null };
   tavily?: {
     key: TavilyKeyQuotaSnapshot;
     account: TavilyAccountQuotaSnapshot | null;

@@ -1,3 +1,5 @@
+import type { KeyPoolProvider } from "./contracts.js";
+
 export const GENERIC_ROUTING_MODES = [
   "single_provider",
   "ordered_failover",
@@ -9,6 +11,18 @@ export const SEARCH_UPSTREAM_MODES = [
   "tavily_first",
   "tavily_only",
 ] as const;
+
+export const SEARCH_UPSTREAM_PROVIDERS = ["search_engine", "tavily", "keenable"] as const;
+export type SearchUpstreamProvider = (typeof SEARCH_UPSTREAM_PROVIDERS)[number];
+
+export function legacySearchProviderOrder(mode: SearchUpstreamMode): SearchUpstreamProvider[] {
+  switch (mode) {
+    case "llm_only": return ["search_engine"];
+    case "tavily_only": return ["tavily"];
+    case "tavily_first": return ["tavily", "search_engine"];
+    case "llm_first": return ["search_engine", "tavily"];
+  }
+}
 
 export const GENERIC_LAYER_TOOLS = [
   "web_search",
@@ -69,8 +83,9 @@ export type SearchUpstreamMode = (typeof SEARCH_UPSTREAM_MODES)[number];
 
 export interface SystemSettings {
   genericRoutingMode: GenericRoutingMode;
-  genericProviderOrder: Array<"tavily" | "firecrawl">;
+  genericProviderOrder: KeyPoolProvider[];
   searchUpstreamMode: SearchUpstreamMode;
+  searchUpstreamOrder?: SearchUpstreamProvider[];
   defaultSearchModel: string;
   logRetentionDays: number;
   allowedOrigins: string[];
@@ -84,8 +99,8 @@ export interface SystemSettings {
 
 export interface GenericRoutingSnapshot {
   mode: GenericRoutingMode;
-  requestedProviderOrder: Array<"tavily" | "firecrawl">;
-  effectiveProviderOrder: Array<"tavily" | "firecrawl">;
+  requestedProviderOrder: KeyPoolProvider[];
+  effectiveProviderOrder: KeyPoolProvider[];
   affectedTools: string[];
   unaffectedTools: string[];
 }
@@ -93,11 +108,11 @@ export interface GenericRoutingSnapshot {
 export interface HiddenToolRecord {
   tool: string;
   reason: ToolHiddenReason;
-  provider: "tavily" | "firecrawl" | null;
+  provider: KeyPoolProvider | null;
 }
 
 export interface ProviderCapabilitySnapshot {
-  provider: "tavily" | "firecrawl";
+  provider: KeyPoolProvider;
   enabled: boolean;
   enabledKeyCount: number;
   genericAvailable: boolean;

@@ -38,7 +38,7 @@ type AppShellProps = Readonly<{
   onSaveSystem: () => void;
   onToast: (type: ToastTone, message: string) => void;
   onToolSurfaceChange: (snapshot: ToolSurfaceSnapshot) => void;
-  onSearchUpstreamChange: (mode: SystemSettings["searchUpstreamMode"]) => void;
+  onSearchUpstreamChange: (order: NonNullable<SystemSettings["searchUpstreamOrder"]>) => void;
   providerDrafts: ProviderDrafts;
   providerSaveErrors: ProviderSaveErrors;
   providers: ProviderConfigRecord[];

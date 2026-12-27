@@ -143,7 +143,7 @@ export function MetricOverviewRow(props: MetricOverviewRowProps) {
         label="Enabled keys"
         value={formatNumber(totalKeys)}
         description="Across all providers"
-        supporting="Tavily + Firecrawl key pools"
+        supporting="Tavily, Firecrawl, and Keenable key pools"
         loading={loading}
       />
     </div>

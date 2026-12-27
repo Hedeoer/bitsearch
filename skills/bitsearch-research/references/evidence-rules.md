@@ -1,6 +1,6 @@
 # Evidence Rules
 
-BitSearch combines a `search_engine`-driven broad-search and synthesis layer with real-source retrieval tools. That improves factual grounding, but neither model output nor fetched content is automatically authoritative fact.
+BitSearch combines broad search with direct source retrieval. Check the authority of the original source before relying on search answers, excerpts, or fetched content.
 
 ## Source quality
 

@@ -1,10 +1,11 @@
-import { useEffect } from "react";
 import { Save } from "lucide-react";
-import type { KeyPoolProvider, SystemSettings } from "@shared/contracts";
+import { KEY_POOL_PROVIDERS, type KeyPoolProvider, type SystemSettings } from "@shared/contracts";
+import { ProviderOrderFields } from "../ProviderOrderFields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { StrategyPanelProps } from "./strategy-types";
 
 const MAX_RESULT_BUDGET_CHARS = 1_000_000;
@@ -13,9 +14,11 @@ const RESULT_BUDGET_STEP = 1_000;
 
 type ResultBudget = SystemSettings["mcpResultBudget"];
 
-function getSecondaryProvider(primary: KeyPoolProvider): KeyPoolProvider {
-  return primary === "tavily" ? "firecrawl" : "tavily";
-}
+const PROVIDER_LABELS: Record<KeyPoolProvider, string> = {
+  tavily: "Tavily",
+  firecrawl: "Firecrawl",
+  keenable: "Keenable",
+};
 
 function parseBudgetChars(value: string, fallback: number): number {
   const parsed = Number(value);
@@ -42,23 +45,8 @@ function normalizeResultBudget(
   return next;
 }
 
-function selectRoutingOrder(
-  current: SystemSettings,
-  primary: KeyPoolProvider,
-): KeyPoolProvider[] {
-  if (current.genericRoutingMode === "single_provider") {
-    return [primary];
-  }
-  return [primary, getSecondaryProvider(primary)];
-}
-
 export function StrategyRoutingTab(props: StrategyPanelProps) {
-  const availableGenericProviders = props.toolSurface.providerCapabilities
-    .filter((item) => item.genericAvailable)
-    .map((item) => item.provider);
-  const availableProvidersKey = availableGenericProviders.join(",");
-  const selectedPrimary = props.system.genericProviderOrder[0] ?? "tavily";
-  const canUseFailover = availableGenericProviders.length > 1;
+  const singleProvider = props.system.genericRoutingMode === "single_provider";
   const resultBudget = props.system.mcpResultBudget;
 
   function updateResultBudget(patch: Partial<ResultBudget>) {
@@ -67,30 +55,6 @@ export function StrategyRoutingTab(props: StrategyPanelProps) {
       mcpResultBudget: normalizeResultBudget(current.mcpResultBudget, patch),
     }));
   }
-
-  useEffect(() => {
-    if (availableGenericProviders.length !== 1) {
-      return;
-    }
-    const onlyProvider = availableGenericProviders[0];
-    if (
-      props.system.genericRoutingMode === "single_provider" &&
-      props.system.genericProviderOrder[0] === onlyProvider
-    ) {
-      return;
-    }
-    props.setSystem((current) => ({
-      ...current,
-      genericRoutingMode: "single_provider",
-      genericProviderOrder: [onlyProvider],
-    }));
-  }, [
-    availableProvidersKey,
-    availableGenericProviders,
-    props.setSystem,
-    props.system.genericProviderOrder,
-    props.system.genericRoutingMode,
-  ]);
 
   return (
     <div className="grid gap-4">
@@ -105,82 +69,49 @@ export function StrategyRoutingTab(props: StrategyPanelProps) {
             </Badge>
           ))}
         </div>
-        {!canUseFailover ? (
-          <div className="mt-3 text-sm text-muted-foreground">
-            Only one provider is ready, so failover is currently locked.
-          </div>
-        ) : null}
+        <p className="mt-3 text-sm text-muted-foreground">
+          Routing skips providers without usable keys. Web Map supports Tavily and Firecrawl.
+        </p>
       </div>
 
-      <div className="grid gap-3 xl:grid-cols-2">
-        <div className="grid gap-2">
-          <Label className="text-sm font-medium">Routing Mode</Label>
-          <Select
-            disabled={props.loading}
-            value={props.system.genericRoutingMode}
-            onValueChange={(value) => {
-              const nextMode = value as SystemSettings["genericRoutingMode"];
-              props.setSystem((current) => ({
+      <div className="grid max-w-sm gap-2">
+        <Label htmlFor="generic-routing-mode">Routing Mode</Label>
+        <Select
+          disabled={props.loading}
+          value={props.system.genericRoutingMode}
+          onValueChange={(value) => {
+            const nextMode = value as SystemSettings["genericRoutingMode"];
+            props.setSystem((current) => {
+              const primary = current.genericProviderOrder[0] ?? "tavily";
+              return {
                 ...current,
                 genericRoutingMode: nextMode,
-                genericProviderOrder:
-                  nextMode === "single_provider"
-                    ? [current.genericProviderOrder[0] ?? "tavily"]
-                    : [
-                        current.genericProviderOrder[0] ?? "tavily",
-                        getSecondaryProvider(current.genericProviderOrder[0] ?? "tavily"),
-                      ],
-              }));
-            }}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Select routing mode" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="single_provider">single_provider</SelectItem>
-              <SelectItem disabled={!canUseFailover} value="ordered_failover">
-                ordered_failover
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="grid gap-2">
-          <Label className="text-sm font-medium">Primary Provider</Label>
-          <Select
-            disabled={props.loading}
-            value={selectedPrimary}
-            onValueChange={(value) => {
-              const primary = value as KeyPoolProvider;
-              props.setSystem((current) => ({
-                ...current,
-                genericProviderOrder: selectRoutingOrder(current, primary),
-              }));
-            }}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Select primary provider" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="tavily">tavily</SelectItem>
-              <SelectItem value="firecrawl">firecrawl</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+                genericProviderOrder: nextMode === "single_provider"
+                  ? [primary]
+                  : [primary, ...KEY_POOL_PROVIDERS.filter((provider) => provider !== primary)],
+              };
+            });
+          }}
+        >
+          <SelectTrigger id="generic-routing-mode" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="single_provider">Single provider</SelectItem>
+            <SelectItem value="ordered_failover">Ordered failover</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
-
-      <div className="grid gap-2">
-        <Label className="text-sm font-medium">Fallback Provider</Label>
-        <Input
-          disabled
-          readOnly
-          value={
-            props.system.genericRoutingMode === "ordered_failover"
-              ? props.system.genericProviderOrder[1] ?? getSecondaryProvider(selectedPrimary)
-              : "not used"
-          }
-        />
-      </div>
+      <ProviderOrderFields
+        id="generic-provider-order"
+        order={props.system.genericProviderOrder}
+        choices={KEY_POOL_PROVIDERS}
+        labels={PROVIDER_LABELS}
+        min={singleProvider ? 1 : KEY_POOL_PROVIDERS.length}
+        max={singleProvider ? 1 : KEY_POOL_PROVIDERS.length}
+        disabled={props.loading}
+        onChange={(order) => props.setSystem((current) => ({ ...current, genericProviderOrder: order }))}
+      />
 
       <div className="rounded-lg border border-border/70 bg-muted/20 p-4">
         <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
@@ -264,10 +195,3 @@ export function StrategyRoutingTab(props: StrategyPanelProps) {
     </div>
   );
 }
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";

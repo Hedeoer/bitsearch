@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS provider_keys (
   last_used_at TEXT,
   last_error TEXT,
   last_status_code INTEGER,
+  cooldown_until TEXT,
   quota_json TEXT NOT NULL DEFAULT '{}',
   quota_synced_at TEXT,
   created_at TEXT NOT NULL,

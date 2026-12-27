@@ -17,7 +17,11 @@ import {
   saveKeyHealth,
   saveKeyQuota,
 } from "../repos/key-pool-repo.js";
-import { getProviderConfig } from "../repos/provider-repo.js";
+import { getProviderConfig, markKeyUsage } from "../repos/provider-repo.js";
+import { keenableBilling, keenableSearch } from "../providers/keenable-client.js";
+import { classifyErrorType, isFailoverError, keyCooldownMs } from "../providers/fetch-router.js";
+import { insertAttemptLogs, insertRequestLog } from "../repos/log-repo.js";
+import { nanoid } from "nanoid";
 
 interface BatchActionResult {
   updated: number;
@@ -189,11 +193,88 @@ async function refreshFirecrawlKeys(
   return { updated, failed };
 }
 
+async function refreshKeenableKeys(context: AppContext, ids: string[], test: boolean): Promise<BatchActionResult> {
+  const config = requireProviderConfig(context, "keenable");
+  const result = { updated: 0, failed: 0 };
+  // The provider switch controls automatic routing. Operators can check keys before enabling it.
+  const keys = listActionableKeys(context.db, "keenable", ids, context.bootstrap.encryptionKey);
+  for (const key of keys) {
+    const client = { apiKey: key.secret, baseUrl: config.baseUrl, timeoutMs: config.timeoutMs };
+    if (!test) {
+      try {
+        const balance = await keenableBilling(client);
+        saveKeyQuota(context.db, key.id, { keenable: { balance } });
+        result.updated++;
+      } catch {
+        saveKeyQuota(context.db, key.id, { keenable: { balance: null } }, false);
+        result.failed++;
+      }
+      continue;
+    }
+
+    const startedAt = Date.now();
+    const requestId = nanoid();
+    const query = "Keenable API documentation";
+    let status: "success" | "failed" = "success";
+    let statusCode: number | null = 200;
+    let errorType: string | null = null;
+    let errorSummary: string | null = null;
+    let usage = null;
+    try {
+      usage = (await keenableSearch(client, query, 1)).usage;
+      saveKeyHealth(context.db, key.id, "healthy", null);
+      markKeyUsage(context.db, key.id, 200, null);
+      result.updated++;
+    } catch (error) {
+      const failure = isFailoverError(error, "keenable");
+      status = "failed";
+      statusCode = failure.statusCode;
+      errorType = classifyErrorType(error, "keenable");
+      errorSummary = errorType + ": " + failure.message;
+      saveKeyHealth(context.db, key.id, "unhealthy", errorSummary);
+      markKeyUsage(context.db, key.id, statusCode, errorSummary, keyCooldownMs("keenable", failure.retryable));
+      result.failed++;
+    }
+    const durationMs = Date.now() - startedAt;
+    insertRequestLog(context.db, {
+      id: requestId,
+      toolName: "key_test",
+      targetUrl: null,
+      strategy: "single_provider",
+      finalProvider: "keenable",
+      finalKeyFingerprint: key.fingerprint,
+      attempts: 1,
+      status,
+      durationMs,
+      errorSummary,
+      inputJson: { query },
+      resultPreview: null,
+      messages: null,
+      providerOrder: ["keenable"],
+      metadata: { usage },
+    });
+    insertAttemptLogs(context.db, [{
+      requestLogId: requestId,
+      provider: "keenable",
+      providerBaseUrl: config.baseUrl,
+      keyFingerprint: key.fingerprint,
+      attemptNo: 1,
+      status,
+      statusCode,
+      durationMs,
+      errorSummary,
+      errorType,
+    }]);
+  }
+  return result;
+}
+
 export async function testKeys(
   context: AppContext,
   provider: KeyPoolProvider,
   ids: string[],
 ): Promise<BatchActionResult> {
+  if (provider === "keenable") return refreshKeenableKeys(context, ids, true);
   return provider === "tavily"
     ? refreshTavilyKeys(context, ids)
     : refreshFirecrawlKeys(context, ids, false);
@@ -204,6 +285,7 @@ export async function syncKeyQuotas(
   provider: KeyPoolProvider,
   ids: string[],
 ): Promise<BatchActionResult> {
+  if (provider === "keenable") return refreshKeenableKeys(context, ids, false);
   return provider === "tavily"
     ? refreshTavilyKeys(context, ids)
     : refreshFirecrawlKeys(context, ids, true);

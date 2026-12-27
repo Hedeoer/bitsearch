@@ -13,13 +13,15 @@ import {
 } from "../../shared/contracts.js";
 import type { AppContext } from "../app-context.js";
 import {
+  GENERIC_TOOL_CAPABILITIES,
+  type GenericRoutedTool,
   normalizeGenericProviderOrder,
   resolveEffectiveGenericProviderOrder,
 } from "../lib/generic-routing.js";
 import { getCandidateKeys, getProviderConfig } from "../repos/provider-repo.js";
 import { getSystemSettings } from "../repos/settings-repo.js";
 
-const GENERIC_ROUTED_TOOLS = ["web_fetch", "web_map"];
+const GENERIC_ROUTED_TOOLS = ["web_fetch", "web_map"] as const;
 
 const META_TOOLS_STATIC = [...META_LAYER_TOOLS];
 const PLANNING_TOOLS_STATIC = [...PLANNING_LAYER_TOOLS];
@@ -50,10 +52,10 @@ function createProviderSnapshot(
   const config = getProviderConfig(context.db, provider);
   const enabled = Boolean(config?.enabled);
   const enabledKeyCount = enabled
-    ? getCandidateKeys(context.db, provider, context.bootstrap.encryptionKey).length
+    ? getCandidateKeys(context.db, provider, context.bootstrap.encryptionKey, true).length
     : 0;
   const genericAvailable = enabled && enabledKeyCount > 0;
-  const nativeTools = [...PROVIDER_LAYER_TOOLS[provider]];
+  const nativeTools = provider === "keenable" ? [] : [...PROVIDER_LAYER_TOOLS[provider]];
   const hiddenReason = getProviderHiddenReason(enabled, enabledKeyCount);
 
   return {
@@ -118,6 +120,7 @@ function createClientGuidance(snapshot: ToolSurfaceSnapshot): ClientGuidance {
 
 export function getCurrentGenericRoutingSnapshot(
   context: AppContext,
+  tool?: GenericRoutedTool,
 ): GenericRoutingSnapshot {
   const settings = getSystemSettings(context.db);
   const providerCapabilities = KEY_POOL_PROVIDERS.map((provider) =>
@@ -134,10 +137,11 @@ export function getCurrentGenericRoutingSnapshot(
       .map((item) => item.provider),
   );
 
+  const supported: readonly KeyPoolProvider[] = tool ? GENERIC_TOOL_CAPABILITIES[tool] : KEY_POOL_PROVIDERS;
   return {
     mode: settings.genericRoutingMode,
     requestedProviderOrder,
-    effectiveProviderOrder,
+    effectiveProviderOrder: effectiveProviderOrder.filter((provider) => supported.includes(provider)),
     affectedTools: ["web_fetch", "web_map", "web_search.extra_sources"],
     unaffectedTools: Object.values(PROVIDER_LAYER_TOOLS).flat(),
   };
@@ -151,20 +155,16 @@ export function getToolSurfaceSnapshot(context: AppContext): ToolSurfaceSnapshot
     createProviderSnapshot(context, provider),
   );
 
-  const hiddenGenericTools: HiddenToolRecord[] =
-    genericRouting.effectiveProviderOrder.length > 0
-      ? []
-      : GENERIC_ROUTED_TOOLS.map((tool) => ({
-          tool,
-          reason: "generic_provider_unavailable",
-          provider: null,
-        }));
+  const availableGenericTools = GENERIC_ROUTED_TOOLS.filter((tool) => {
+    const supported: readonly KeyPoolProvider[] = GENERIC_TOOL_CAPABILITIES[tool];
+    return genericRouting.effectiveProviderOrder.some((provider) => supported.includes(provider));
+  });
+  const hiddenGenericTools: HiddenToolRecord[] = GENERIC_ROUTED_TOOLS
+    .filter((tool) => !availableGenericTools.includes(tool))
+    .map((tool) => ({ tool, reason: "generic_provider_unavailable", provider: null }));
 
-  const genericTools = [
-    "web_search",
-    "get_sources",
-    ...(genericRouting.effectiveProviderOrder.length > 0 ? GENERIC_ROUTED_TOOLS : []),
-  ].filter((tool) => !disabledTools.has(tool));
+  const genericTools = ["web_search", "get_sources", ...availableGenericTools]
+    .filter((tool) => !disabledTools.has(tool));
   const providerTools = providerCapabilities.flatMap((item) => item.exposedTools)
     .filter((tool) => !disabledTools.has(tool));
 

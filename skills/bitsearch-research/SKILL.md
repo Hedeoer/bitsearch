@@ -1,6 +1,6 @@
 ---
 name: bitsearch-research
-description: Research, verify, and cross-check uncertain or time-sensitive information with the BitSearch MCP server. Use when BitSearch tools are available and the task needs broad search via the configured search_engine, real-source retrieval, structured extraction, or multi-step evidence gathering to reduce hallucinations and improve factual grounding.
+description: Research, verify, and cross-check uncertain or time-sensitive information with the BitSearch MCP server. Use when BitSearch tools are available and the task needs broad search through the configured web_search upstreams, real-source retrieval, structured extraction, or multi-step evidence gathering to reduce hallucinations and improve factual grounding.
 license: MIT
 compatibility: Designed for Agent Skills-compatible clients. Requires BitSearch MCP access, internet access, and a client that can discover skills from .agents/skills/ or a native skills directory and expose the currently visible tool surface.
 metadata:
@@ -11,7 +11,7 @@ metadata:
 
 # BitSearch Research
 
-Use this skill when BitSearch MCP tools are available and the user needs broad search through the configured `search_engine`, real-source retrieval and cross-checking through Tavily or Firecrawl, or multi-step evidence gathering to reduce hallucinations and improve factual grounding.
+Use this skill when BitSearch MCP tools are available and the user needs broad search through `web_search`, direct source retrieval and cross-checking, or multi-step evidence gathering to reduce hallucinations and improve factual grounding.
 
 The MCP server may also provide a concise server-level usage hint through its protocol instructions. Treat that hint as supplemental tool guidance; this skill remains the source for research workflow, evidence, and Planning Engine decisions.
 
@@ -21,7 +21,7 @@ The MCP server may also provide a concise server-level usage hint through its pr
 2. Restate the goal in terms of output shape: prose answer, citations, raw source content, or structured JSON.
 3. Decide whether the task needs the Planning Engine first. Upgrade to planning when the query is ambiguous, multi-hop, requires sub-query decomposition, or needs explicit tool mapping and execution order. For a simple single-lookup question, use the shortest correct retrieval path.
 4. For simple tasks, use the shortest correct path:
-   - broad discovery and initial synthesis through `search_engine`: `web_search`
+   - broad discovery and a preliminary answer or source excerpts: `web_search`
    - source inspection after search: `get_sources`
    - one known URL: `web_fetch`
    - URL discovery only: `web_map`
@@ -44,6 +44,8 @@ The MCP server may also provide a concise server-level usage hint through its pr
 - Only use tools that are currently visible in the client.
 - Do not invoke the Planning Engine for every query; use it only when decomposition or execution planning is genuinely needed.
 - `web_map` discovers URLs; it does not return full page content.
+- `extra_sources` accepts integers from 0 to 10 and may return fewer unique URLs than requested.
+- Keenable main search returns source excerpts. A Keenable `web_fetch` result can be truncated upstream. `get_result_page` can only read the Markdown that the provider returned.
 - Firecrawl submit tools are not final-result tools.
 - Extracted JSON is structured output, not automatic proof that the source is authoritative.
 - If evidence conflicts, present the conflict instead of forcing a confident single answer.

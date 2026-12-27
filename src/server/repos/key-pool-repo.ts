@@ -185,6 +185,7 @@ export function saveKeyQuota(
   db: AppDatabase,
   id: string,
   quota: ProviderKeyQuotaSnapshot | null,
+  synced = true,
 ): void {
   db.sqlite
     .prepare(
@@ -192,7 +193,7 @@ export function saveKeyQuota(
        SET quota_json = ?, quota_synced_at = ?, updated_at = ?
        WHERE id = ?`,
     )
-    .run(JSON.stringify(quota ?? {}), db.now(), db.now(), id);
+    .run(JSON.stringify(quota ?? {}), synced ? db.now() : null, db.now(), id);
 }
 
 export function getKeySecret(

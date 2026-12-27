@@ -4,8 +4,8 @@ Use the current BitSearch tool surface as the source of truth. If a tool is not 
 
 BitSearch has two complementary layers:
 
-- `web_search` uses the configured `search_engine` for broad discovery and initial synthesis.
-- Tavily and Firecrawl provide supplemental sources and direct retrieval, crawling, mapping, scraping, and extraction capabilities.
+- `web_search` follows the configured order of `search_engine`, Tavily, and Keenable for broad discovery. Keenable returns source excerpts without additional synthesis.
+- Supplemental sources and `web_fetch` can use Tavily, Firecrawl, or Keenable under separate routing settings. `web_map` uses Tavily or Firecrawl, and crawling and structured extraction depend on provider-specific tools.
 
 ## Planning before tool selection
 
@@ -15,7 +15,7 @@ BitSearch has two complementary layers:
 
 ## Defaults
 
-- Use `web_search` for broad discovery, comparison, and initial answer synthesis across sites.
+- Use `web_search` for broad discovery and comparison across sites.
 - Use `get_sources` after `web_search` when you need exact source inspection or citation support.
 - Use `web_fetch` for one known URL when you need page content.
 - Use `web_map` only for URL discovery and site structure.

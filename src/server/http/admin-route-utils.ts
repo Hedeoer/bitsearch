@@ -7,6 +7,7 @@ import {
   SEARCH_ENGINE_API_FORMATS,
   SEARCH_ENGINE_PROVIDER,
   SEARCH_UPSTREAM_MODES,
+  SEARCH_UPSTREAM_PROVIDERS,
   type KeyListStatus,
   type KeyPoolProvider,
   type RemoteProvider,
@@ -71,11 +72,17 @@ const searchEngineRequestTestSchema = searchEngineDraftProbeSchema.extend({
   model: z.string().trim().min(1).max(MAX_MODEL_NAME_LENGTH),
 });
 
+const searchUpstreamOrderSchema = z.array(z.enum(SEARCH_UPSTREAM_PROVIDERS))
+  .min(1)
+  .max(SEARCH_UPSTREAM_PROVIDERS.length)
+  .refine((value) => new Set(value).size === value.length, { message: "duplicates_not_allowed" });
+
 const systemSettingsSchema = z
   .object({
     genericRoutingMode: z.enum(GENERIC_ROUTING_MODES),
     genericProviderOrder: genericProviderOrderSchema,
     searchUpstreamMode: z.enum(SEARCH_UPSTREAM_MODES).optional(),
+    searchUpstreamOrder: searchUpstreamOrderSchema.optional(),
     defaultSearchModel: z.string().trim().min(1).max(MAX_MODEL_NAME_LENGTH),
     logRetentionDays: z.coerce.number().int().min(1).max(MAX_RETENTION_DAYS),
     allowedOrigins: z.array(z.string().trim().min(1)).max(MAX_ALLOWED_ORIGINS),
@@ -90,8 +97,10 @@ const systemSettingsSchema = z
       .default(DEFAULT_MCP_RESULT_BUDGET),
   })
   .superRefine((value, context) => {
-    const expectedLength = value.genericRoutingMode === "single_provider" ? 1 : KEY_POOL_PROVIDERS.length;
-    if (value.genericProviderOrder.length !== expectedLength) {
+    // Older clients still send the two-provider order.
+    if (value.genericRoutingMode === "single_provider"
+      ? value.genericProviderOrder.length !== 1
+      : value.genericProviderOrder.length < 2) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         message: "invalid_generic_provider_order_length",
@@ -365,11 +374,12 @@ export function parseSystemSettingsPayload(
   };
 }
 
-const searchUpstreamSettingsSchema = z.object({
-  searchUpstreamMode: z.enum(SEARCH_UPSTREAM_MODES),
-}).strict();
+const searchUpstreamSettingsSchema = z.union([
+  z.object({ searchUpstreamMode: z.enum(SEARCH_UPSTREAM_MODES) }).strict(),
+  z.object({ searchUpstreamOrder: searchUpstreamOrderSchema }).strict(),
+]);
 
-export function parseSearchUpstreamSettingsPayload(raw: unknown): Pick<SystemSettings, "searchUpstreamMode"> {
+export function parseSearchUpstreamSettingsPayload(raw: unknown) {
   return parseSchema(searchUpstreamSettingsSchema, raw, "invalid_search_upstream_settings");
 }
 

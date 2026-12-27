@@ -139,7 +139,7 @@ export function BackupRestoreDialog(props: BackupRestoreDialogProps) {
             Restore Full Database Backup
           </DialogTitle>
           <DialogDescription>
-            This replaces the live BitSearch SQLite database in-place (system settings, provider configs, Tavily/Firecrawl key pools, MCP Bearer token, and request logs).
+            This replaces the live BitSearch SQLite database in-place (system settings, provider configs, provider key pools, MCP Bearer token, and request logs).
           </DialogDescription>
         </DialogHeader>
 

@@ -172,8 +172,9 @@ export async function tavilySearch(
   config: TavilyClientConfig,
   query: string,
   maxResults: number,
-): Promise<Array<Record<string, unknown>>> {
+) {
   const data = await requestJson<{
+    usage?: Record<string, unknown>;
     results?: Array<{
       title?: string;
       url?: string;
@@ -188,16 +189,20 @@ export async function tavilySearch(
       search_depth: "advanced",
       include_raw_content: false,
       include_answer: false,
+      include_usage: true,
     },
     timeoutMs: config.timeoutMs,
   });
-  return (data.results ?? []).map((item) => ({
-    title: item.title ?? "",
-    url: item.url ?? "",
-    content: item.content ?? "",
-    score: item.score ?? 0,
-    provider: "tavily",
-  }));
+  return {
+    results: (data.results ?? []).map((item) => ({
+      title: item.title ?? "",
+      url: item.url ?? "",
+      content: item.content ?? "",
+      score: item.score ?? 0,
+      provider: "tavily",
+    })),
+    usage: data.usage ?? null,
+  };
 }
 
 export interface TavilyUpstreamSearchInput {

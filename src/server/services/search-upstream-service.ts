@@ -1,6 +1,6 @@
-import type { SearchUpstreamMode } from "../../shared/tool-surface.js";
+import { legacySearchProviderOrder, type SearchUpstreamMode, type SearchUpstreamProvider } from "../../shared/tool-surface.js";
 import type { RequestAttemptRecord } from "../../shared/contracts.js";
-import { isFailoverError } from "../providers/fetch-router.js";
+import { classifyErrorType, isFailoverError, keyCooldownMs } from "../providers/fetch-router.js";
 import type { AppContext } from "../app-context.js";
 import { splitAnswerAndSources } from "../lib/source-utils.js";
 import {
@@ -13,6 +13,7 @@ import {
   listSearchEngineModels,
   searchWithSearchEngine,
 } from "../providers/search-engine-client.js";
+import { keenableSearch, type KeenableUsage } from "../providers/keenable-client.js";
 import { tavilyUpstreamSearch } from "../providers/tavily-client.js";
 import { requireSearchEngineConfig } from "./search-engine-service.js";
 
@@ -31,7 +32,12 @@ const TAVILY_UPSTREAM_TIMEOUT_MS = 60_000;
 
 class EmptySearchResultError extends Error {}
 
-export type SearchUpstream = "llm" | "tavily";
+export type SearchUpstream = "llm" | "tavily" | "keenable";
+export type SearchUsage = { attemptNo: number; provider: "tavily" | "firecrawl" | "keenable"; usage: KeenableUsage | Record<string, unknown> };
+
+export function upstreamProvider(upstream: SearchUpstream): SearchUpstreamProvider {
+  return upstream === "llm" ? "search_engine" : upstream;
+}
 
 export type SearchAttemptLog = Omit<RequestAttemptRecord, "id" | "requestLogId" | "createdAt">;
 
@@ -65,6 +71,7 @@ function recordAttempt(
 export interface UpstreamSearchOutcome {
   upstream: SearchUpstream;
   attemptLogs: SearchAttemptLog[];
+  recordedUsage: SearchUsage[];
   answer: string;
   sources: Array<Record<string, unknown>>;
   messages: Array<{ role: string; content: string }> | null;
@@ -81,8 +88,9 @@ export interface UpstreamSearchOutcome {
 export class UpstreamSearchError extends Error {
   readonly attempts: Array<{ upstream: SearchUpstream; error: string }>;
   readonly attemptLogs: SearchAttemptLog[];
+  readonly recordedUsage: SearchUsage[];
 
-  constructor(attempts: Array<{ upstream: SearchUpstream; error: string }>, attemptLogs: SearchAttemptLog[] = []) {
+  constructor(attempts: Array<{ upstream: SearchUpstream; error: string }>, attemptLogs: SearchAttemptLog[] = [], recordedUsage: SearchUsage[] = []) {
     super(
       `Upstream search failed: ${attempts
         .map((attempt) => `${attempt.upstream}: ${attempt.error}`)
@@ -91,6 +99,7 @@ export class UpstreamSearchError extends Error {
     this.name = "UpstreamSearchError";
     this.attempts = attempts;
     this.attemptLogs = [...attemptLogs];
+    this.recordedUsage = [...recordedUsage];
   }
 }
 
@@ -106,21 +115,8 @@ interface UpstreamAttemptOutcome {
   usedLocalAssembly: boolean;
 }
 
-export function resolveUpstreamOrder(mode: SearchUpstreamMode): SearchUpstream[] {
-  switch (mode) {
-    case "llm_only":
-      return ["llm"];
-    case "tavily_only":
-      return ["tavily"];
-    case "llm_first":
-      return ["llm", "tavily"];
-    case "tavily_first":
-      return ["tavily", "llm"];
-  }
-}
-
-export function primaryUpstreamOf(mode: SearchUpstreamMode): SearchUpstream {
-  return resolveUpstreamOrder(mode)[0];
+export function resolveUpstreamOrder(mode: SearchUpstreamMode, order?: SearchUpstreamProvider[]): SearchUpstream[] {
+  return (order ?? legacySearchProviderOrder(mode)).map((provider) => provider === "search_engine" ? "llm" : provider);
 }
 
 export async function runUpstreamSearch(
@@ -131,23 +127,27 @@ export async function runUpstreamSearch(
     model: string;
     sessionId: string;
     mode: SearchUpstreamMode;
+    order?: SearchUpstreamProvider[];
   },
 ): Promise<UpstreamSearchOutcome> {
-  const order = resolveUpstreamOrder(input.mode);
+  const order = resolveUpstreamOrder(input.mode, input.order);
   const attempts: Array<{ upstream: SearchUpstream; error: string }> = [];
   const attemptLogs: SearchAttemptLog[] = [];
+  const recordedUsage: SearchUsage[] = [];
   let primaryUpstreamError: string | null = null;
 
   for (const [index, upstream] of order.entries()) {
     const startedAt = Date.now();
     const priorAttempts = attemptLogs.length;
-    const provider = upstream === "llm" ? "search_engine" : "tavily";
+    const provider = upstreamProvider(upstream);
     const providerBaseUrl = getProviderConfig(context.db, provider)?.baseUrl ?? null;
     try {
       const attempt =
         upstream === "llm"
           ? await runLlmUpstream(context, input)
-          : await runTavilyUpstream(context, input, attemptLogs);
+          : upstream === "tavily"
+            ? await runTavilyUpstream(context, input, attemptLogs)
+            : await runKeenableUpstream(context, input.query, attemptLogs, recordedUsage);
 
       if (upstream === "llm") {
         recordAttempt(attemptLogs, startedAt, {
@@ -166,6 +166,7 @@ export async function runUpstreamSearch(
         return {
           upstream,
           attemptLogs,
+          recordedUsage,
           answer: "",
           sources: [],
           messages: null,
@@ -183,6 +184,7 @@ export async function runUpstreamSearch(
       return {
         upstream,
         attemptLogs,
+        recordedUsage,
         ...attempt,
         takeover: index > 0,
         primaryUpstreamError,
@@ -200,7 +202,7 @@ export async function runUpstreamSearch(
           keyFingerprint: null,
           status: "failed",
           ...searchErrorDetails(error),
-          ...(upstream === "tavily" || message.startsWith("Configuration error:")
+          ...(upstream !== "llm" || message.startsWith("Configuration error:")
             ? { errorType: "configuration_error" }
             : {}),
         });
@@ -211,7 +213,7 @@ export async function runUpstreamSearch(
     }
   }
 
-  throw new UpstreamSearchError(attempts, attemptLogs);
+  throw new UpstreamSearchError(attempts, attemptLogs, recordedUsage);
 }
 
 async function runLlmUpstream(
@@ -301,7 +303,7 @@ async function runTavilyUpstream(
       const remoteAnswer = result.answer?.trim() ?? "";
       const usedLocalAssembly = remoteAnswer.length === 0;
       const answer = usedLocalAssembly
-        ? assembleTavilyAnswer(input.query, result.results)
+        ? assembleSearchAnswer(input.query, result.results)
         : remoteAnswer;
       if (!answer.trim()) {
         throw new EmptySearchResultError("tavily returned neither an answer nor results");
@@ -354,7 +356,60 @@ async function runTavilyUpstream(
   throw new Error(`all tavily keys failed: ${lastError}`);
 }
 
-function assembleTavilyAnswer(
+async function runKeenableUpstream(
+  context: AppContext,
+  query: string,
+  logs: SearchAttemptLog[],
+  recordedUsage: SearchUsage[],
+): Promise<UpstreamAttemptOutcome> {
+  const provider = "keenable";
+  const config = getProviderConfig(context.db, provider);
+  if (!config?.enabled) throw new Error("keenable provider is not enabled");
+  const keys = getCandidateKeys(context.db, provider, context.bootstrap.encryptionKey);
+  if (keys.length === 0) throw new Error("no usable keenable key is available");
+
+  let lastError: unknown;
+  for (const key of keys) {
+    const startedAt = Date.now();
+    const attempt = { provider, providerBaseUrl: config.baseUrl, keyFingerprint: key.fingerprint } as const;
+    try {
+      const { results, usage } = await keenableSearch({ apiKey: key.secret, baseUrl: config.baseUrl, timeoutMs: config.timeoutMs }, query, 10);
+      if (usage) recordedUsage.push({ attemptNo: logs.length + 1, provider, usage });
+      const answer = assembleSearchAnswer(query, results);
+      if (!answer) throw new EmptySearchResultError("keenable returned no results");
+
+      markKeyUsage(context.db, key.id, 200, null);
+      recordAttempt(logs, startedAt, { ...attempt, status: "success", statusCode: 200, errorType: null, errorSummary: null });
+      return {
+        answer,
+        sources: results,
+        messages: null,
+        invalidModel: null,
+        searchEngineApiFormat: null,
+        keyFingerprint: key.fingerprint,
+        tavilyRequestId: null,
+        usageCredits: usage?.credits ?? null,
+        usedLocalAssembly: true,
+      };
+    } catch (error) {
+      const detail = searchErrorDetails(error);
+      const empty = error instanceof EmptySearchResultError;
+      const retryable = !empty && isFailoverError(error, provider).retryable;
+      markKeyUsage(context.db, key.id, detail.statusCode, empty ? null : detail.errorSummary, keyCooldownMs(provider, retryable));
+      recordAttempt(logs, startedAt, {
+        ...attempt,
+        ...detail,
+        status: "failed",
+        errorType: empty ? detail.errorType : classifyErrorType(error, provider),
+      });
+      if (!retryable) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
+function assembleSearchAnswer(
   query: string,
   results: Array<{ title: string; url: string; content: string }>,
 ): string {

@@ -5,6 +5,7 @@ import { getErrorMessage } from "../format";
 import { copyText } from "../lib/clipboard";
 import type { ToastTone } from "./Feedback";
 import {
+  batchCheckTone,
   buildActionIds,
   type ActionResponse,
   type ConfirmDeleteState,
@@ -53,7 +54,9 @@ export function useKeyWorkspaceActions(config: ActionConfig) {
     updatePendingIds(setter, ids, true);
     try {
       const result = await executor();
-      config.onToast("success", summarizeAction(label, result));
+      const tone = batchCheckTone(result);
+      const noKeysChecked = tone === "warning" && !result.updated && !result.failed;
+      config.onToast(tone ?? "success", noKeysChecked ? "No enabled keys were checked" : summarizeAction(label, result));
       await config.refreshWorkspace();
       if (clearSelectionAfter) {
         config.setSelectedIds([]);

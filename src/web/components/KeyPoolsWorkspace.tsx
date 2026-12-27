@@ -34,6 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 function renderSummaryQuota(summary: KeyPoolSummary | null): string {
   if (!summary) return "...";
+  if (summary.provider === "keenable") return "See individual keys";
   if (summary.provider === "tavily" && summary.tavily) {
     const base = `${formatNumber(summary.tavily.totalKeyUsage)} / ${formatNumber(summary.tavily.totalKeyLimit)} credits`;
     if (!summary.tavily.account) return base;
@@ -143,7 +144,9 @@ function SummaryCards(props: { summary: KeyPoolSummary | null; loading: boolean 
                   <QuotaBar percentage={quotaPercent} />
                 </div>
               ) : (
-                <span className="text-xs text-muted-foreground">Quota tracking inactive</span>
+                <span className="text-xs text-muted-foreground">
+                  {s?.provider === "keenable" ? "Organization balances are not added together" : "Quota tracking inactive"}
+                </span>
               )}
             </div>
           </div>
@@ -223,8 +226,11 @@ export function KeyPoolsWorkspace(props: KeyPoolsWorkspaceProps) {
           </div>
 
           <SummaryCards loading={workspace.loading} summary={workspace.summary} />
-
-
+          {workspace.provider === "keenable" && (
+            <p className="text-sm text-muted-foreground">
+              Testing sends one billable Keenable Pro Search request per enabled key. You can test and sync keys while Keenable is disabled for routing. Billing Beta reports the available organization balance.
+            </p>
+          )}
 
           <div className="h-1" />
 

@@ -97,7 +97,12 @@ export function KeyInventoryCard(props: KeyCardProps) {
     setIsNoteOpen(false);
   }, [props.item.note]);
 
-  const quotaText = props.item.provider === "tavily"
+  const keenableQuota = props.item.quota?.keenable;
+  const quotaText = props.item.provider === "keenable"
+    ? keenableQuota?.balance
+      ? formatNumber(keenableQuota.balance.amount) + " " + keenableQuota.balance.currency.toUpperCase() + " (organization)"
+      : keenableQuota ? "Billing unavailable" : "Not synced"
+    : props.item.provider === "tavily"
     ? renderTavilyQuota(props.item, props.item.quota?.tavily?.account ?? null)
     : renderFirecrawlQuota(
         props.item.quota?.firecrawl?.team ?? null,

@@ -25,6 +25,7 @@ export interface JsonRequestOptions {
   headers?: Record<string, string>;
   method?: string;
   timeoutMs?: number;
+  redirect?: RequestInit["redirect"];
 }
 
 function buildHeaders(headers?: Record<string, string>): Headers {
@@ -95,6 +96,7 @@ export async function requestJson<T>(
     headers: buildHeaders(options.headers),
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: AbortSignal.timeout(options.timeoutMs ?? 30000),
+    redirect: options.redirect,
   });
 
   if (!response.ok) {

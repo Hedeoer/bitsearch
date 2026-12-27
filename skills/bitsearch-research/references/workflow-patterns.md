@@ -15,7 +15,7 @@
 
 ## Current-information verification
 
-1. Start with `web_search` so the configured `search_engine` can search broadly and produce an initial synthesis.
+1. Start with `web_search` for broad discovery and an initial answer or source excerpts.
 2. Use `get_sources` if you need citations or source inspection.
 3. Fetch the strongest sources if page details matter.
 4. Verify the conclusion against primary evidence where possible.

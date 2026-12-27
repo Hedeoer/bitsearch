@@ -238,7 +238,7 @@ export function App() {
         onSaveSystem={() => void saveSystem()}
         onToast={(type, message) => enqueueToast(type, message)}
         onToolSurfaceChange={setToolSurface}
-        onSearchUpstreamChange={(mode) => setSystem((current) => ({ ...current, searchUpstreamMode: mode }))}
+        onSearchUpstreamChange={(order) => setSystem((current) => ({ ...current, searchUpstreamOrder: order }))}
         providerDrafts={providerWorkspace.drafts}
         providerSaveErrors={providerWorkspace.saveErrors}
         providers={providers}
