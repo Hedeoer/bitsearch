@@ -24,3 +24,30 @@ Recent history uses Conventional Commit style with scopes, for example `feat(act
 
 ## Security & Configuration Tips
 Configuration is read from environment variables in `src/server/bootstrap.ts`. Set real values for `SESSION_SECRET`, `APP_ENCRYPTION_KEY`, `ADMIN_AUTH_KEY`, and `MCP_BEARER_TOKEN` outside local development, and never commit secrets or populated `data/*.db` files.
+
+<!-- TRELLIS:START -->
+# mini-trellis
+
+Use relevant project knowledge before proposing a design, changing behavior or explaining how the project works. When the current context leaves a gap, open the relevant entry in `.trellis/index.md` or use `mini-trellis-session-insight` for project documents and earlier decisions. Check the source's conditions against the current task. Handle ordinary requests directly.
+
+When the user confirms or corrects a project rule, save it once in the document that owns it unless asked not to save. Use `mini-trellis-remember` (`/mini-trellis:remember` in Claude Code and OpenCode) for ordinary knowledge and project descriptions. Use `mini-trellis-update-spec` for durable contracts and their indexes. Keep conditions, source and implementation status together. Update affected descriptions when behavior changes. Keep task-only decisions and progress in the original plan. A journal entry is optional even with an older guide. Record one on request or for a milestone or handoff worth finding by date. Work with no new knowledge needs no research or journal entry.
+
+Use `mini-trellis-plan` to create a mini task (使用 mini 创建任务) or design a plan. Revise an existing plan at its original path. Use `mini-trellis-task` to find a plan, check its status, or carry out authorized work. A request to find or check a task is read-only.
+
+When the user confirms a choice or changes a plan's scope, update the original plan with the decision and its authorization limits. Verify that each affected request can be followed by name or ID to its work, status and acceptance check. If implementation is also requested, save the decision before or with the first implementation edit and continue within the agreed scope.
+
+Managed by mini-trellis. Edits outside this block are preserved.
+<!-- TRELLIS:END -->
+
+## Project MCP Routing
+
+在以下场景优先调用对应 MCP，不要凭记忆猜测代码实现或外部 API：
+
+- **本仓跨模块语义检索 → `oce-client`（`codebase-retrieval`）**：
+  - 查找某个概念、模式或 API 在 14 个模块中的分布与参考实现时优先使用。
+  - 已知精确文件路径或精确字面量时，仍直接使用内置 `read_file` / `grep_files`。
+- **上游开源源码核对 → `gread`（`search_repos` / `list_tree` / `search_code` / `read_code`）**：
+  - 需要确认 `langgraph4j`、`langchain4j` 或 Python `langgraph` 的真实类签名、源码实现、版本行为差异时优先调用，禁止臆测方法签名。
+- **外部最新资料与排障 → `bitsearch`（`web_search` / `web_fetch`，复杂调研可配合 `bitsearch-research` 技能）**：
+  - 查询最新 Release Notes、报错原因、官方文档或时效性信息时优先使用。
+- **回退原则**：不用于简单本地读写或常识问题；若目标 MCP 不可用或未命中，可自然回退到 `context7` / `deepwiki` 或本地工具并说明来源。
