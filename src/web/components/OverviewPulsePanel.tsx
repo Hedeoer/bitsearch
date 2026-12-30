@@ -89,7 +89,7 @@ export function MetricOverviewRow(props: MetricOverviewRowProps) {
   const readiness = formatProviderReadiness(props.toolSurface.providerCapabilities);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-4">
+    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
       <MetricCard
         label="24h Requests"
         value={formatNumber(d?.delivery24h.total ?? 0)}
@@ -121,7 +121,7 @@ export function MetricOverviewRow(props: MetricOverviewRowProps) {
       <MetricCard
         label="Routing"
         value={routeLabel}
-        description={props.toolSurface.genericRouting.effectiveProviderOrder.join(" -> ") || "pending"}
+        description={props.toolSurface.genericRouting.effectiveProviderOrder.join(" → ") || "pending"}
         supporting={routeSupporting}
         loading={loading}
       />

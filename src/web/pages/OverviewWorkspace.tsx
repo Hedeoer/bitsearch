@@ -69,7 +69,7 @@ export function OverviewWorkspace(props: OverviewWorkspaceProps) {
         toolSurface={props.toolSurface}
       />
       <RequestTrendPanel loading={props.loading} trend={props.dashboard?.trend} />
-      <div className="grid items-start gap-5 2xl:grid-cols-[minmax(0,1.45fr)_minmax(360px,0.92fr)]">
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(360px,0.92fr)]">
         <OverviewLatestErrorsPanel
           errors={props.dashboard?.latestErrors ?? []}
           failedCount24h={props.dashboard?.delivery24h.failed ?? 0}

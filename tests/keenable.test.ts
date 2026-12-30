@@ -301,7 +301,12 @@ for (const [status, pageError, retryable, attempts] of [[402, false, false, 2], 
       ? jsonResponse({ results: [{ status: "error", error: { code: "fetch_failed", status, retryable } }] })
       : jsonResponse({}, status));
     const client = await connect(t, context);
-    await client.callTool({ name: "web_fetch", arguments: { url: PAGE } });
+    const response = await client.callTool({ name: "web_fetch", arguments: { url: PAGE } });
+    assert.equal(response.isError, true);
+    const body = response.structuredContent as Record<string, unknown>;
+    assert.equal(body.status, "failed");
+    assert.equal(body.result_id, undefined);
+    assert.match(String(body.error), /^Extraction failed: /);
     assert.equal(calls.length, attempts);
     assert.equal(listRequestLogs(context.db, 10)[0].status, "failed");
   });

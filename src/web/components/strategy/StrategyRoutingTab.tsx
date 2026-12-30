@@ -117,7 +117,7 @@ export function StrategyRoutingTab(props: StrategyPanelProps) {
         <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
           MCP result budget
         </div>
-        <div className="mt-3 grid gap-3 xl:grid-cols-3">
+        <div className="mt-3 grid gap-3 2xl:grid-cols-3">
           <div className="grid gap-2">
             <Label className="text-sm font-medium">First Response Chars</Label>
             <Input

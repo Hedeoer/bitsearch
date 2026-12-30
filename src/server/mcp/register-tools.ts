@@ -210,8 +210,8 @@ async function buildWebFetchResult(context: AppContext, url: string) {
     }),
   );
   return result.ok && result.data
-    ? result.data
-    : { content: "Extraction failed: " + result.error, upstreamTruncated: false, upstreamTotalChars: null };
+    ? { ...result.data, ok: true as const }
+    : { ok: false as const, error: result.error ?? "Upstream fetch failed" };
 }
 
 async function buildWebMapResult(
@@ -250,7 +250,9 @@ async function buildWebMapResult(
       );
     },
   );
-  return result.ok ? result.data ?? "" : `Mapping failed: ${result.error}`;
+  return result.ok
+    ? { ok: true as const, content: result.data ?? "" }
+    : { ok: false as const, error: result.error ?? "Upstream map failed" };
 }
 
 function trackTool(
@@ -534,7 +536,11 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
         }),
       },
       async ({ url }) => {
-        const { content, upstreamTruncated, upstreamTotalChars } = await buildWebFetchResult(context, url);
+        const fetched = await buildWebFetchResult(context, url);
+        if (!fetched.ok) {
+          return toolErrorResult(`Extraction failed: ${fetched.error}`, { url });
+        }
+        const { content, upstreamTruncated, upstreamTotalChars } = fetched;
         const artifact = saveArtifact(context, {
           toolName: "web_fetch",
           kind: "text",
@@ -596,7 +602,7 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
         limit = 50,
         timeout = 150,
       }) => {
-        const content = await buildWebMapResult(context, {
+        const mapped = await buildWebMapResult(context, {
           url,
           instructions,
           maxDepth: max_depth,
@@ -604,6 +610,10 @@ export function createMcpRuntime(context: AppContext): McpRuntime {
           limit,
           timeout,
         });
+        if (!mapped.ok) {
+          return toolErrorResult(`Mapping failed: ${mapped.error}`, { url, limit });
+        }
+        const content = mapped.content;
         const artifact = saveArtifact(context, {
           toolName: "web_map",
           kind: "text",
