@@ -6,7 +6,6 @@ import { z } from "zod";
 import { nanoid } from "nanoid";
 import type { KeyPoolProvider } from "../../shared/contracts.js";
 import type { AppContext } from "../app-context.js";
-import { HttpRequestError } from "../lib/http.js";
 import {
   insertAttemptLogs,
   insertRequestLog,
@@ -35,6 +34,7 @@ import {
   type FirecrawlExtractInput,
 } from "../providers/firecrawl-client.js";
 import { tavilyCrawl, type TavilyCrawlInput } from "../providers/tavily-client.js";
+import { classifyErrorType, isFailoverError } from "../providers/fetch-router.js";
 import {
   getResultPage,
   readResultBudget,
@@ -161,38 +161,6 @@ function previewResult(result: unknown): string | null {
   } catch {
     return null;
   }
-}
-
-function classifyErrorType(error: unknown): string {
-  if (error instanceof HttpRequestError) {
-    if (error.statusCode === 429) return "rate_limit";
-    if (error.statusCode === 408) return "timeout";
-    if (error.statusCode !== null && error.statusCode >= 500) return "upstream_5xx";
-    return "http_error";
-  }
-  if (error instanceof DOMException && error.name === "TimeoutError") {
-    return "timeout";
-  }
-  return "network_error";
-}
-
-function describeError(
-  error: unknown,
-): { retryable: boolean; statusCode: number | null; message: string } {
-  if (error instanceof HttpRequestError) {
-    const retryable =
-      error.statusCode === 429 ||
-      error.statusCode === 408 ||
-      (error.statusCode !== null && error.statusCode >= 500);
-    return { retryable, statusCode: error.statusCode, message: error.message };
-  }
-  if (error instanceof DOMException && error.name === "TimeoutError") {
-    return { retryable: true, statusCode: null, message: error.message };
-  }
-  if (error instanceof Error) {
-    return { retryable: true, statusCode: null, message: error.message };
-  }
-  return { retryable: true, statusCode: null, message: "Unknown provider error" };
 }
 
 function logProviderRequest(
@@ -352,7 +320,7 @@ async function runWithProviderKeys<TInput extends object, TResult>(
         requestLogId: requestId,
       };
     } catch (error) {
-      const info = describeError(error);
+      const info = isFailoverError(error, options.provider);
       markKeyUsage(context.db, key.id, info.statusCode, info.message);
       attemptLogs.push({
         requestLogId: requestId,
@@ -363,7 +331,7 @@ async function runWithProviderKeys<TInput extends object, TResult>(
         statusCode: info.statusCode,
         durationMs: Date.now() - attemptStarted,
         errorSummary: info.message,
-        errorType: classifyErrorType(error),
+        errorType: classifyErrorType(error, options.provider),
         providerBaseUrl: providerConfig.baseUrl,
       });
       if (!info.retryable) break;
@@ -551,7 +519,7 @@ async function runFirecrawlStatusWithBoundKey<TResult>(
     ]);
     return { ok: true, data: result };
   } catch (error) {
-    const info = describeError(error);
+    const info = isFailoverError(error, "firecrawl");
     markKeyUsage(context.db, boundKey.id, info.statusCode, info.message);
     logProviderRequest(context, {
       id: requestId,
@@ -582,7 +550,7 @@ async function runFirecrawlStatusWithBoundKey<TResult>(
         statusCode: info.statusCode,
         durationMs: Date.now() - attemptStarted,
         errorSummary: info.message,
-        errorType: classifyErrorType(error),
+        errorType: classifyErrorType(error, "firecrawl"),
         providerBaseUrl: providerConfig.baseUrl,
       },
     ]);
