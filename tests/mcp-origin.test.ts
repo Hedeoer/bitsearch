@@ -27,9 +27,6 @@ function createTestBootstrap(tempRoot: string): BootstrapConfig {
 
 test("MCP initialize accepts desktop client Origin headers when bearer token is valid", async (t) => {
   const tempRoot = mkdtempSync(join(tmpdir(), "bitsearch-mcp-origin-"));
-  t.after(() => {
-    rmSync(tempRoot, { recursive: true, force: true });
-  });
 
   const bootstrap = createTestBootstrap(tempRoot);
   const db = createDatabase(bootstrap);
@@ -47,6 +44,9 @@ test("MCP initialize accepts desktop client Origin headers when bearer token is 
       server.close((error) => (error ? reject(error) : resolve()));
     });
     db.sqlite.close();
+  });
+  t.after(() => {
+    rmSync(tempRoot, { recursive: true, force: true });
   });
 
   const address = server.address();
@@ -82,9 +82,6 @@ test("MCP initialize accepts desktop client Origin headers when bearer token is 
 
 test("MCP desktop clients can send notifications without session or protocol headers after initialize", async (t) => {
   const tempRoot = mkdtempSync(join(tmpdir(), "bitsearch-mcp-compat-"));
-  t.after(() => {
-    rmSync(tempRoot, { recursive: true, force: true });
-  });
 
   const bootstrap = createTestBootstrap(tempRoot);
   const db = createDatabase(bootstrap);
@@ -102,6 +99,9 @@ test("MCP desktop clients can send notifications without session or protocol hea
       server.close((error) => (error ? reject(error) : resolve()));
     });
     db.sqlite.close();
+  });
+  t.after(() => {
+    rmSync(tempRoot, { recursive: true, force: true });
   });
 
   const address = server.address();
@@ -156,9 +156,6 @@ test("MCP desktop clients can send notifications without session or protocol hea
 
 test("MCP desktop clients can list tools without session or protocol headers after initialize", async (t) => {
   const tempRoot = mkdtempSync(join(tmpdir(), "bitsearch-mcp-compat-"));
-  t.after(() => {
-    rmSync(tempRoot, { recursive: true, force: true });
-  });
 
   const bootstrap = createTestBootstrap(tempRoot);
   const db = createDatabase(bootstrap);
@@ -176,6 +173,9 @@ test("MCP desktop clients can list tools without session or protocol headers aft
       server.close((error) => (error ? reject(error) : resolve()));
     });
     db.sqlite.close();
+  });
+  t.after(() => {
+    rmSync(tempRoot, { recursive: true, force: true });
   });
 
   const address = server.address();

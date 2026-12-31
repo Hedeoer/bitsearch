@@ -182,7 +182,6 @@ test("S3 backup config precedence, upload, retention pruning, retries, and dashb
   t.after(() => setBackupStorageFactoryForTests(null));
 
   const tempRoot = mkdtempSync(join(tmpdir(), "bitsearch-backup-flow-"));
-  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
 
   const inst = await createInstance({
     tempRoot,
@@ -200,6 +199,7 @@ test("S3 backup config precedence, upload, retention pruning, retries, and dashb
     },
   });
   t.after(() => inst.close());
+  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
 
   // 1. Env defaults take effect before DB saves config
   const initialConfigRes = await fetch(`${inst.baseUrl}/api/admin/backup/config`, {
@@ -311,10 +311,6 @@ test("disaster recovery hot-restore works both with same key (S3) and cross-key 
 
   const tempRootA = mkdtempSync(join(tmpdir(), "bitsearch-dr-host-a-"));
   const tempRootB = mkdtempSync(join(tmpdir(), "bitsearch-dr-host-b-"));
-  t.after(() => {
-    rmSync(tempRootA, { recursive: true, force: true });
-    rmSync(tempRootB, { recursive: true, force: true });
-  });
 
   const hostA = await createInstance({
     tempRoot: tempRootA,
@@ -398,6 +394,10 @@ test("disaster recovery hot-restore works both with same key (S3) and cross-key 
     adminAuthKey: "bsa_host_b_admin_key",
   });
   t.after(() => hostB.close());
+  t.after(() => {
+    rmSync(tempRootA, { recursive: true, force: true });
+    rmSync(tempRootB, { recursive: true, force: true });
+  });
 
   // Configure Host B with its own new S3 credentials
   const cfgBRes = await fetch(`${hostB.baseUrl}/api/admin/backup/config`, {
@@ -505,10 +505,6 @@ test("disaster recovery hot-restore works both with same key (S3) and cross-key 
 test("CLI backup:restore supports --dry-run and offline --file restore with cross-key re-encryption", async (t) => {
   const tempRootA = mkdtempSync(join(tmpdir(), "bitsearch-cli-src-"));
   const tempRootB = mkdtempSync(join(tmpdir(), "bitsearch-cli-dst-"));
-  t.after(() => {
-    rmSync(tempRootA, { recursive: true, force: true });
-    rmSync(tempRootB, { recursive: true, force: true });
-  });
 
   const hostA = await createInstance({
     tempRoot: tempRootA,
@@ -589,6 +585,10 @@ test("CLI backup:restore supports --dry-run and offline --file restore with cros
     runtimeSecrets: restoredRuntime,
   });
   t.after(() => restoredDb.sqlite.close());
+  t.after(() => {
+    rmSync(tempRootA, { recursive: true, force: true });
+    rmSync(tempRootB, { recursive: true, force: true });
+  });
 
   assert.equal(getSystemSettings(restoredDb).defaultSearchModel, "cli-restored-model");
   assert.equal(listProviderKeys(restoredDb, "tavily").length, 1);
@@ -601,10 +601,6 @@ test("fresh boot with auto-generated APP_ENCRYPTION_KEY and boilerplate env defa
 
   const tempRootA = mkdtempSync(join(tmpdir(), "bitsearch-reg-src-"));
   const tempRootB = mkdtempSync(join(tmpdir(), "bitsearch-reg-fresh-"));
-  t.after(() => {
-    rmSync(tempRootA, { recursive: true, force: true });
-    rmSync(tempRootB, { recursive: true, force: true });
-  });
 
   // Source host with encrypted provider keys and S3 config
   const hostA = await createInstance({
@@ -659,6 +655,10 @@ test("fresh boot with auto-generated APP_ENCRYPTION_KEY and boilerplate env defa
   });
   persistRuntimeSecrets(hostB.bootstrap.runtimeSecrets);
   t.after(() => hostB.close());
+  t.after(() => {
+    rmSync(tempRootA, { recursive: true, force: true });
+    rmSync(tempRootB, { recursive: true, force: true });
+  });
 
   // Boilerplate defaults without bucket/endpoint/credentials must report source="default"
   const cfgBeforeRes = await fetch(`${hostB.baseUrl}/api/admin/backup/config`, {
@@ -728,16 +728,16 @@ test("fresh boot with auto-generated APP_ENCRYPTION_KEY and boilerplate env defa
 test("CLI --dry-run --file does not create bitsearch.db or runtime-secrets.json", async (t) => {
   const tempRootA = mkdtempSync(join(tmpdir(), "bitsearch-dry-src-"));
   const tempRootB = mkdtempSync(join(tmpdir(), "bitsearch-dry-dst-"));
-  t.after(() => {
-    rmSync(tempRootA, { recursive: true, force: true });
-    rmSync(tempRootB, { recursive: true, force: true });
-  });
 
   const hostA = await createInstance({
     tempRoot: tempRootA,
     encryptionKey: "44".repeat(32),
   });
   t.after(() => hostA.close());
+  t.after(() => {
+    rmSync(tempRootA, { recursive: true, force: true });
+    rmSync(tempRootB, { recursive: true, force: true });
+  });
 
   const downloadRes = await fetch(`${hostA.baseUrl}/api/admin/backup/download`, {
     headers: { cookie: hostA.cookie },

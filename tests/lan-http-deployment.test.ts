@@ -63,7 +63,6 @@ async function startTestServer(options: {
 
 test("COOKIE_SECURE=auto omits Secure flag on plain HTTP and sets it when HTTPS via trusted proxy", async (t) => {
   const tempRoot = mkdtempSync(join(tmpdir(), "bitsearch-lan-cookie-"));
-  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
 
   const srv = await startTestServer({
     tempRoot,
@@ -71,6 +70,7 @@ test("COOKIE_SECURE=auto omits Secure flag on plain HTTP and sets it when HTTPS 
     cookieSecure: "auto",
   });
   t.after(() => srv.close());
+  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
 
   // Plain HTTP login (no X-Forwarded-Proto)
   const httpLogin = await fetch(`${srv.baseUrl}/api/admin/login`, {
@@ -111,10 +111,6 @@ test("COOKIE_SECURE=auto omits Secure flag on plain HTTP and sets it when HTTPS 
 test("COOKIE_SECURE=true forces Secure on plain HTTP and COOKIE_SECURE=false disables it on HTTPS", async (t) => {
   const tempRootA = mkdtempSync(join(tmpdir(), "bitsearch-cookie-true-"));
   const tempRootB = mkdtempSync(join(tmpdir(), "bitsearch-cookie-false-"));
-  t.after(() => {
-    rmSync(tempRootA, { recursive: true, force: true });
-    rmSync(tempRootB, { recursive: true, force: true });
-  });
 
   const strictSrv = await startTestServer({
     tempRoot: tempRootA,
@@ -136,6 +132,10 @@ test("COOKIE_SECURE=true forces Secure on plain HTTP and COOKIE_SECURE=false dis
     cookieSecure: "false",
   });
   t.after(() => relaxedSrv.close());
+  t.after(() => {
+    rmSync(tempRootA, { recursive: true, force: true });
+    rmSync(tempRootB, { recursive: true, force: true });
+  });
 
   const relaxedRes = await fetch(`${relaxedSrv.baseUrl}/api/admin/login`, {
     method: "POST",
